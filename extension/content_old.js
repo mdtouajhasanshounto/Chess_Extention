@@ -1,0 +1,1097 @@
+(() => {
+  if (window.__chessMoveOverlayInit) return;
+  window.__chessMoveOverlayInit = true;
+
+  const STATE = {
+    visible: true,
+    minimized: false,
+    pythonConnected: false,
+    pythonLastError: '',
+    pythonLastPushAt: 0,
+    lastMovesKey: '',
+    lastFen: '',
+    lastPly: -1,
+    fenByPly: {}, // ply -> fen captured while overlay running
+    engine: null,
+    engineReady: false,
+    engineBusy: false,
+    pendingAnalyze: null,
+    lastAnalysis: null,
+    lastQuality: null,
+    _lastPushKey: '',
+    _lastPushAt: 0,
+  };
+
+  function getOrientation() {
+    const board = document.querySelector('wc-chess-board, chess-board');
+    if (!board) return 'white';
+    if (board.classList.contains('flipped')) return 'black';
+    const flipped = board.getAttribute('data-flipped');
+    if (flipped === 'true' || flipped === '1') return 'black';
+    return 'white';
+  }
+
+  function getPlayerNames() {
+    let whiteName = 'White';
+    let blackName = 'Black';
+    const nameEls = Array.from(document.querySelectorAll(
+      '[data-test-element="user-tagline-username"], .user-username-component, .cc-user-username-white .cc-user-username-component, .cc-user-username-black .cc-user-username-component'
+    )).map((n) => n.textContent.trim()).filter(Boolean);
+
+    if (nameEls.length >= 2) {
+      const orientation = getOrientation();
+      const top = nameEls[0];
+      const bottom = nameEls[nameEls.length - 1];
+      if (orientation === 'white') {
+        blackName = top;
+        whiteName = bottom;
+      } else {
+        whiteName = top;
+        blackName = bottom;
+      }
+    }
+    return { whiteName, blackName };
+  }
+
+  function normalizeFigurine(value) {
+    if (!value) return '';
+    const v = String(value).trim();
+    const unicodeMap = {
+      '\u2654': 'K', '\u2655': 'Q', '\u2656': 'R', '\u2657': 'B', '\u2658': 'N',
+      '\u2659': '',
+      '\u265A': 'K', '\u265B': 'Q', '\u265C': 'R', '\u265D': 'B', '\u265E': 'N',
+      '\u265F': '',
+    };
+    if (unicodeMap[v] !== undefined) return unicodeMap[v];
+    if (/^[KQRBNkqrbn]$/.test(v)) return v.toUpperCase();
+    const lower = v.toLowerCase();
+    if (lower === 'king') return 'K';
+    if (lower === 'queen') return 'Q';
+    if (lower === 'rook') return 'R';
+    if (lower === 'bishop') return 'B';
+    if (lower === 'knight') return 'N';
+    return '';
+  }
+
+  function extractSanFromNode(node) {
+    if (!node) return '';
+    const target = node.querySelector('.node-highlight-content') || node;
+
+    // Prefer explicit attributes when Chess.com exposes them.
+    for (const attr of ['data-san', 'data-latin', 'data-move', 'data-notation']) {
+      const v = target.getAttribute && target.getAttribute(attr);
+      if (v && v.trim()) return normalizeSanText(v);
+    }
+    const uci = target.getAttribute && (target.getAttribute('data-uci') || target.getAttribute('data-move-uci'));
+    if (uci) return uci.trim();
+
+    // Find the figurine piece letter. Chess.com often renders it as an icon,
+    // so textContent alone gives e.g. "xe4" instead of "Nxe4".
+    let piece = normalizeFigurine(target.getAttribute && target.getAttribute('data-figurine'));
+    if (!piece && target.querySelector) {
+      const fig = target.querySelector('[data-figurine]');
+      if (fig) piece = normalizeFigurine(fig.getAttribute('data-figurine'));
+    }
+    if (!piece && target.querySelector) {
+      const icon = target.querySelector('[class*="icon-font-chess"]');
+      if (icon) {
+        const cls = String(icon.className || '');
+        for (const [name, letter] of [['king','K'],['queen','Q'],['rook','R'],['bishop','B'],['knight','N']]) {
+          if (cls.toLowerCase().includes(name)) { piece = letter; break; }
+        }
+      }
+    }
+
+    const clone = target.cloneNode ? target.cloneNode(true) : target;
+    if (clone.querySelectorAll) {
+      clone.querySelectorAll('.move-time, .icon-font-chess, [class*="timestamp"], [class*="classification"], .move-number').forEach((el) => el.remove());
+    }
+    let raw = (clone.textContent || '').replace(/\s+/g, '').trim();
+    let san = normalizeSanText(raw);
+    if (piece && san && !/^[KQRBN]/.test(san) && !/^O-O/.test(san)) {
+      san = piece + san;
+    }
+    return san;
+  }
+
+  function normalizeSanText(text) {
+    let san = String(text || '').replace(/\s+/g, '').trim();
+    san = san.replace(/^\d+\.{1,3}/, '');
+    san = san.replace(/[!?]+$/, '');
+    san = san.replace(/0-0-0/g, 'O-O-O').replace(/0-0/g, 'O-O');
+    return san;
+  }
+
+  function readMoves() {
+    const selectors = [
+      'wc-simple-move-list .node.main-line-ply',
+      'wc-simple-move-list .node',
+      'wc-move-list .node',
+      'vertical-move-list .node',
+      '.move-list .node',
+      '.node-highlight-content',
+      '[data-ply]',
+    ];
+    let plyNodes = [];
+    for (const sel of selectors) {
+      const found = deepQueryAll(document, sel);
+      if (found.length) { plyNodes = found; break; }
+    }
+
+    const moves = [];
+    const seen = new Set();
+
+    for (const el of plyNodes) {
+      try { if (el.closest && el.closest('.variation')) continue; } catch {}
+      // Skip wrapper rows that only contain child ply nodes.
+      try {
+        if (el.querySelector && el.querySelector('.node') && !el.hasAttribute('data-ply')) continue;
+      } catch {}
+      if (el.classList && el.classList.contains('move-number')) continue;
+
+      let ply = null;
+      const dp = el.getAttribute && (el.getAttribute('data-ply') || el.getAttribute('data-node-ply'));
+      if (dp && /^\d+$/.test(dp)) ply = parseInt(dp, 10);
+
+      const san = extractSanFromNode(el);
+      if (!san || /^\d+$/.test(san)) continue;
+      if (/^(1-0|0-1|1\/2-1\/2|\*)$/.test(san)) continue;
+
+      const key = ply ? `${ply}:${san}` : `${moves.length}:${san}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      moves.push({ san, ply });
+    }
+
+    if (moves.length === 0) {
+      const lists = deepQueryAll(document, 'wc-simple-move-list, .move-list, vertical-move-list');
+      for (const list of lists) {
+        const text = (list.innerText || list.textContent || '').trim();
+        const tokens = text.split(/\s+/).filter(Boolean);
+        for (const raw of tokens) {
+          const t = normalizeSanText(raw);
+          if (!t || /^\d+$/.test(t)) continue;
+          if (/^(1-0|0-1|1\/2-1\/2|\*)$/.test(t)) continue;
+          moves.push({ san: t, ply: null });
+        }
+        if (moves.length) break;
+      }
+    }
+
+    for (let i = 0; i < moves.length; i++) {
+      if (!moves[i].ply) moves[i].ply = i + 1;
+    }
+    return moves;
+  }
+
+  function formatMoveRows(moves) {
+    const rows = [];
+    for (let i = 0; i < moves.length; i += 2) {
+      const moveNo = Math.floor(i / 2) + 1;
+      const white = moves[i] ? moves[i].san : '';
+      const black = moves[i + 1] ? moves[i + 1].san : '';
+      rows.push({ moveNo, white, black, whitePly: i + 1, blackPly: i + 2 });
+    }
+    return rows;
+  }
+
+  function deepQueryAll(root, selector, out = []) {
+    if (!root || !root.querySelectorAll) return out;
+    try { root.querySelectorAll(selector).forEach((el) => out.push(el)); } catch {}
+    const all = root.querySelectorAll ? root.querySelectorAll('*') : [];
+    for (const el of all) {
+      if (el && el.shadowRoot) deepQueryAll(el.shadowRoot, selector, out);
+    }
+    return out;
+  }
+
+  function findBoard() {
+    const direct = document.querySelector('wc-chess-board, chess-board, #board-play-computer, .board');
+    if (direct) return direct;
+    // shadow DOM search
+    const all = document.querySelectorAll('*');
+    for (const el of all) {
+      if (el.shadowRoot) {
+        const found = el.shadowRoot.querySelector('wc-chess-board, chess-board, .board');
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  function readBoard() {
+    const board = findBoard();
+    if (!board) return { ok: false, error: 'No chess board found on this page.' };
+    const orientation = getOrientation();
+    const pieces = [];
+    const seen = new Set();
+
+    const pieceEls = deepQueryAll(board, '.piece');
+    // Also try direct children if deepQueryAll missed (board itself)
+    if (pieceEls.length === 0) {
+      board.querySelectorAll('.piece').forEach((el) => pieceEls.push(el));
+    }
+
+    pieceEls.forEach((el) => {
+      const classes = Array.from(el.classList || []);
+      const pieceClass = classes.find((c) => /^[wb][prnbqk]$/.test(c));
+      const squareClass = classes.find((c) => /^square-\d\d$/.test(c));
+      if (!pieceClass || !squareClass) return;
+      const file = parseInt(squareClass[7], 10);
+      const rank = parseInt(squareClass[8], 10);
+      const key = `${file}${rank}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      pieces.push({ color: pieceClass[0], type: pieceClass[1], file, rank });
+    });
+
+    // Fallback: data attributes
+    if (pieces.length === 0) {
+      const dataEls = deepQueryAll(board, '[data-piece][data-square]');
+      dataEls.forEach((el) => {
+        const p = (el.getAttribute('data-piece') || '').toLowerCase();
+        const sq = el.getAttribute('data-square') || '';
+        if (!/^[wb][prnbqk]$/.test(p)) return;
+        let file, rank;
+        if (/^[a-h][1-8]$/.test(sq)) { file = sq.charCodeAt(0) - 96; rank = parseInt(sq[1], 10); }
+        else if (/^\d\d$/.test(sq)) { file = parseInt(sq[0], 10); rank = parseInt(sq[1], 10); }
+        else return;
+        const key = `${file}${rank}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        pieces.push({ color: p[0], type: p[1], file, rank });
+      });
+    }
+
+    const names = getPlayerNames();
+    return { ok: true, orientation, pieces, pieceCount: pieces.length, whiteName: names.whiteName, blackName: names.blackName, url: location.href, ts: Date.now() };
+  }
+
+  let cachedPageFen = null;
+  let cachedPageFenAt = 0;
+
+  function requestPageFen() {
+    try {
+      const id = 'fen_' + Math.random().toString(36).slice(2);
+      const handler = (e) => {
+        if (e.data && e.data.type === 'CHESS_EXT_FEN' && e.data.id === id) {
+          window.removeEventListener('message', handler);
+          if (e.data.fen && typeof e.data.fen === 'string') {
+            cachedPageFen = e.data.fen;
+            cachedPageFenAt = Date.now();
+          }
+        }
+      };
+      window.addEventListener('message', handler);
+      const s = document.createElement('script');
+      s.textContent = `(function(){
+        try {
+          let fen = null;
+          const b = document.querySelector('wc-chess-board') || document.querySelector('chess-board');
+          const tryFns = (obj, names) => {
+            if (!obj) return null;
+            for (const n of names) {
+              try {
+                const v = obj[n];
+                if (typeof v === 'function') {
+                  const r = v.call(obj);
+                  if (typeof r === 'string' && r.includes('/')) return r;
+                } else if (typeof v === 'string' && v.includes('/')) {
+                  return v;
+                }
+              } catch {}
+            }
+            return null;
+          };
+          if (b) {
+            fen = fen || tryFns(b.game, ['getFEN','fen','getFen','toFEN']);
+            fen = fen || tryFns(b, ['getFEN','fen','getFen']);
+            // some builds expose props
+            try {
+              if (!fen && b.game && b.game.position && typeof b.game.position.fen === 'function') {
+                const r = b.game.position.fen();
+                if (typeof r === 'string' && r.includes('/')) fen = r;
+              }
+            } catch {}
+          }
+          if (!fen && window.game) fen = tryFns(window.game, ['getFEN','fen','getFen']);
+          window.postMessage({type:'CHESS_EXT_FEN', id:${JSON.stringify(id)}, fen: fen || null}, '*');
+        } catch(e) {
+          window.postMessage({type:'CHESS_EXT_FEN', id:${JSON.stringify(id)}, fen: null}, '*');
+        }
+      })();`;
+      document.documentElement.appendChild(s);
+      s.remove();
+      setTimeout(() => window.removeEventListener('message', handler), 800);
+    } catch {}
+  }
+
+  function buildFen() {
+    const board = readBoard();
+    if (board.ok && board.pieces && board.pieces.length > 0) {
+      const grid = Array.from({ length: 8 }, () => Array(8).fill(null));
+      for (const p of board.pieces) {
+        const r = p.rank - 1;
+        const f = p.file - 1;
+        if (r >= 0 && r < 8 && f >= 0 && f < 8) grid[7 - r][f] = p;
+      }
+      let placement = '';
+      for (let r = 0; r < 8; r++) {
+        let empty = 0;
+        for (let f = 0; f < 8; f++) {
+          const p = grid[r][f];
+          if (!p) { empty++; continue; }
+          if (empty) { placement += String(empty); empty = 0; }
+          const map = { k: 'k', q: 'q', r: 'r', b: 'b', n: 'n', p: 'p' };
+          let ch = map[p.type] || 'p';
+          placement += p.color === 'w' ? ch.toUpperCase() : ch;
+        }
+        if (empty) placement += String(empty);
+        if (r < 7) placement += '/';
+      }
+      const moves = readMoves();
+      const turn = (moves.length % 2 === 0) ? 'w' : 'b';
+      const castling = guessCastling(board.pieces);
+      return `${placement} ${turn} ${castling} - 0 ${Math.floor(moves.length / 2) + 1}`;
+    }
+
+    // Fallback: page-provided FEN
+    if (cachedPageFen && (Date.now() - cachedPageFenAt) < 5000) return cachedPageFen;
+    return null;
+  }
+
+  function guessCastling(pieces) {
+    const has = (color, type, file, rank) => pieces.some(p => p.color === color && p.type === type && p.file === file && p.rank === rank);
+    let s = '';
+    if (has('w','k',5,1) && has('w','r',8,1)) s += 'K';
+    if (has('w','k',5,1) && has('w','r',1,1)) s += 'Q';
+    if (has('b','k',5,8) && has('b','r',8,8)) s += 'k';
+    if (has('b','k',5,8) && has('b','r',1,8)) s += 'q';
+    return s || '-';
+  }
+
+  function lastMoveInfo(moves, names) {
+    if (!moves.length) return 'Game suru hoyni / kono move nei';
+    const last = moves[moves.length - 1];
+    const isWhiteMove = last.ply % 2 === 1;
+    const sideLabel = isWhiteMove ? (names.whiteName || 'White') : (names.blackName || 'Black');
+    const generic = (sideLabel === 'White' || sideLabel === 'Black');
+    const who = generic ? (isWhiteMove ? 'White' : 'Black') : sideLabel;
+    return `Last: ${who} - ${last.san}`;
+  }
+
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function ensureUI() {
+    let host = document.getElementById('chess-move-overlay-host');
+    if (host) return host;
+
+    host = document.createElement('div');
+    host.id = 'chess-move-overlay-host';
+    host.attachShadow({ mode: 'open' });
+
+    const style = document.createElement('style');
+    style.textContent = `
+      :host { all: initial; }
+      .panel {
+        position: fixed;
+        top: 80px;
+        right: 20px;
+        width: 280px;
+        background: rgba(32, 28, 25, 0.97);
+        color: #f3eee9;
+        border: 1px solid #5a4f47;
+        border-radius: 10px;
+        box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+        font-size: 12px;
+        z-index: 2147483647;
+        overflow: hidden;
+        user-select: none;
+      }
+      .header {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 8px 10px; background: #3a7a2f; color: #fff; cursor: move; font-weight: 700;
+      }
+      .header .title { font-size: 12px; }
+      .header .actions { display: flex; gap: 6px; }
+      .icon-btn {
+        background: rgba(255,255,255,0.18); color: #fff; border: none; border-radius: 4px;
+        width: 22px; height: 22px; cursor: pointer; font-size: 12px; line-height: 22px; padding: 0;
+      }
+      .icon-btn:hover { background: rgba(255,255,255,0.28); }
+      .body { padding: 8px; }
+      .status {
+        color: #d8d0c8; font-size: 11px; margin-bottom: 8px; padding: 6px 8px;
+        background: rgba(255,255,255,0.05); border-radius: 6px; min-height: 14px;
+      }
+      .moves {
+        max-height: 200px; overflow: auto; border: 1px solid #4a413b; border-radius: 6px; background: #262220;
+      }
+      table { width: 100%; border-collapse: collapse; font-size: 12px; }
+      th, td { padding: 5px 6px; text-align: left; }
+      th {
+        position: sticky; top: 0; background: #332d2a; color: #d8d0c8;
+        font-weight: 600; font-size: 11px; border-bottom: 1px solid #4a413b;
+      }
+      td.num { width: 34px; color: #b9aea4; }
+      tr:nth-child(even) td { background: rgba(255,255,255,0.02); }
+      .ply { display: inline-block; padding: 1px 4px; border-radius: 4px; }
+      .ply.last { background: #f0c54c; color: #2a2200; font-weight: 700; }
+      .empty { padding: 10px 8px; color: #b9aea4; font-size: 11px; text-align: center; }
+      .section { margin-top: 8px; padding-top: 8px; border-top: 1px solid #4a413b; }
+      .row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+      .row label { color: #cfc6bd; font-size: 11px; }
+      select, button.action {
+        background: #3a3330; color: #f3eee9; border: 1px solid #5a4f47; border-radius: 5px;
+        font-size: 11px; padding: 5px 7px;
+      }
+      button.action { cursor: pointer; background: #4a7a3a; border-color: #5a8a4a; font-weight: 600; }
+      button.action:hover { background: #5a8f48; }
+      button.action.secondary { background: #3a3330; border-color: #5a4f47; }
+      button.action.secondary:hover { background: #4a423e; }
+      .analysis {
+        background: rgba(255,255,255,0.05); border-radius: 6px; padding: 7px 8px; font-size: 11px; color: #e7dfd7;
+        line-height: 1.45;
+      }
+      .quality {
+        display: inline-block; padding: 2px 6px; border-radius: 999px; font-size: 10px; font-weight: 700; margin-left: 6px;
+      }
+      .q-best { background: #2f8f5b; color: #fff; }
+      .q-good { background: #6a9a3a; color: #fff; }
+      .q-inaccuracy { background: #d6a21e; color: #2a2200; }
+      .q-mistake { background: #e07a2f; color: #fff; }
+      .q-blunder { background: #d94a4a; color: #fff; }
+      .q-brilliant { background: #3aa7c9; color: #fff; }
+      .q-unknown { background: #666; color: #fff; }
+      .footer {
+        margin-top: 8px; display: flex; justify-content: space-between; gap: 8px; color: #a99f96; font-size: 10px;
+      }
+      .minimized .body { display: none; }
+      .minimized { width: 170px; }
+      .small { color: #b9aea4; font-size: 10px; }
+    `;
+
+    const panel = document.createElement('div');
+    panel.className = 'panel';
+    panel.innerHTML = `
+      <div class="header" id="dragHandle">
+        <span class="title">Live Moves + Analysis</span>
+        <div class="actions">
+          <button class="icon-btn" id="minBtn" title="Minimize">_</button>
+          <button class="icon-btn" id="closeBtn" title="Hide">x</button>
+        </div>
+      </div>
+      <div class="body">
+        <div class="status" id="status">Waiting for moves...</div>
+        <div class="moves" id="movesWrap"><div class="empty">No moves yet</div></div>
+        <div class="section">
+          <div class="row">
+            <button class="action secondary" id="copyBtn">Copy Moves</button>
+            <button class="action secondary" id="copyFenBtn">Copy FEN</button>
+          </div>
+          <div class="row">
+            <label for="sideSel">Best for:</label>
+            <select id="sideSel">
+              <option value="auto">Auto (turn)</option>
+              <option value="w">White</option>
+              <option value="b">Black</option>
+            </select>
+            <button class="action" id="analyzeBtn">Analyze</button>
+          </div>
+          <div class="analysis" id="analysisBox">Best move: -<br><span class="small">Analyze button e click korun.</span></div>
+          <div class="small" id="engineStatus" style="margin-top:6px;">Engine: not started</div>
+          <div class="small" id="pythonStatus" style="margin-top:4px;color:#f0c54c;">Python: not connected (start Live Analyzer)</div>
+        </div>
+        <div class="footer">
+          <span id="count">0 moves</span>
+          <span>drag to move</span>
+        </div>
+      </div>
+    `;
+
+    host.shadowRoot.appendChild(style);
+    host.shadowRoot.appendChild(panel);
+    document.documentElement.appendChild(host);
+
+    // Dragging
+    const handle = panel.querySelector('#dragHandle');
+    let dragging = false;
+    let startX = 0, startY = 0, startLeft = 0, startTop = 0;
+    handle.addEventListener('mousedown', (e) => {
+      if (e.target.closest('button')) return;
+      dragging = true;
+      const rect = panel.getBoundingClientRect();
+      startX = e.clientX; startY = e.clientY; startLeft = rect.left; startTop = rect.top;
+      panel.style.right = 'auto';
+      panel.style.left = startLeft + 'px';
+      panel.style.top = startTop + 'px';
+      e.preventDefault();
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      const newLeft = Math.max(0, Math.min(window.innerWidth - 60, startLeft + dx));
+      const newTop = Math.max(0, Math.min(window.innerHeight - 40, startTop + dy));
+      panel.style.left = newLeft + 'px';
+      panel.style.top = newTop + 'px';
+    });
+    window.addEventListener('mouseup', () => { dragging = false; });
+
+    panel.querySelector('#closeBtn').addEventListener('click', () => {
+      panel.style.display = 'none';
+      STATE.visible = false;
+      showReopenButton();
+    });
+    panel.querySelector('#minBtn').addEventListener('click', () => {
+      STATE.minimized = !STATE.minimized;
+      panel.classList.toggle('minimized', STATE.minimized);
+      panel.querySelector('#minBtn').textContent = STATE.minimized ? '+' : '_';
+    });
+
+    panel.querySelector('#copyBtn').addEventListener('click', () => copyMoves());
+    panel.querySelector('#copyFenBtn').addEventListener('click', () => copyFen());
+    panel.querySelector('#analyzeBtn').addEventListener('click', () => analyzeCurrentPosition(true));
+
+    return host;
+  }
+
+  function showReopenButton() {
+    let btn = document.getElementById('chess-move-overlay-reopen');
+    if (btn) { btn.style.display = 'block'; return; }
+    btn = document.createElement('button');
+    btn.id = 'chess-move-overlay-reopen';
+    btn.textContent = 'Moves';
+    Object.assign(btn.style, {
+      position: 'fixed', right: '16px', bottom: '16px', zIndex: '2147483647',
+      background: '#3a7a2f', color: '#fff', border: 'none', borderRadius: '8px',
+      padding: '8px 12px', fontSize: '12px', fontWeight: '700', cursor: 'pointer',
+      boxShadow: '0 4px 12px rgba(0,0,0,0.3)'
+    });
+    btn.addEventListener('click', () => {
+      const host = document.getElementById('chess-move-overlay-host');
+      if (host && host.shadowRoot) {
+        const panel = host.shadowRoot.querySelector('.panel');
+        if (panel) panel.style.display = 'block';
+      }
+      STATE.visible = true;
+      btn.style.display = 'none';
+    });
+    document.documentElement.appendChild(btn);
+  }
+
+  function getUI() {
+    const host = document.getElementById('chess-move-overlay-host');
+    return host && host.shadowRoot ? host.shadowRoot : null;
+  }
+
+  async function copyMoves() {
+    const moves = readMoves();
+    const rows = formatMoveRows(moves);
+    const text = rows.map(r => `${r.moveNo}. ${r.white}${r.black ? ' ' + r.black : ''}`).join('\n').trim();
+    await copyText(text || '(no moves)');
+    flashEngineStatus('Moves copied');
+  }
+
+  async function copyFen() {
+    const fen = buildFen();
+    await copyText(fen || '(no FEN)');
+    flashEngineStatus('FEN copied');
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+  }
+
+  function flashEngineStatus(msg) {
+    const ui = getUI();
+    if (!ui) return;
+    const el = ui.getElementById('engineStatus');
+    if (el) {
+      el.textContent = msg;
+      setTimeout(() => { if (el.textContent === msg) el.textContent = STATE.engineReady ? 'Engine: ready' : 'Engine: not started'; }, 1500);
+    }
+  }
+
+  function setPythonStatus(msg, ok = null) {
+    const ui = getUI();
+    if (!ui) return;
+    const el = ui.getElementById('pythonStatus');
+    if (!el) return;
+    el.textContent = msg;
+    if (ok === true) el.style.color = '#8fe08a';
+    else if (ok === false) el.style.color = '#f0c54c';
+    else el.style.color = '#d8d0c8';
+  }
+
+  // --- Engine (Stockfish) ---
+  function bindEngineWorker(worker) {
+    STATE.engine = worker;
+    STATE.engineReady = false;
+    STATE.engineLoading = false;
+    worker.onmessage = (e) => handleEngineMessage(String((e && e.data) || ''));
+    worker.onerror = (e) => {
+      setEngineStatus('Engine error: ' + (e && e.message ? e.message : 'failed to load'));
+      STATE.engineBusy = false;
+    };
+    try { worker.postMessage('uci'); } catch (e) { setEngineStatus('Engine init failed: ' + (e && e.message || e)); }
+    setEngineStatus('Engine: loading...');
+  }
+
+  function ensureEngine() {
+    if (STATE.engine) return STATE.engine;
+    if (STATE.engineLoading) return null;
+    STATE.engineLoading = true;
+    const url = chrome.runtime.getURL('stockfish.js');
+    try {
+      const worker = new Worker(url);
+      bindEngineWorker(worker);
+      STATE.engineLoading = false;
+      return worker;
+    } catch (e) {
+      // Blob fallback for cross-origin worker restrictions
+      setEngineStatus('Engine: loading (fallback)...');
+      fetch(url)
+        .then((r) => r.text())
+        .then((code) => {
+          const blob = new Blob([code], { type: 'application/javascript' });
+          const blobUrl = URL.createObjectURL(blob);
+          const worker = new Worker(blobUrl);
+          bindEngineWorker(worker);
+          STATE.engineLoading = false;
+        })
+        .catch((err) => {
+          STATE.engineLoading = false;
+          setEngineStatus('Engine load failed: ' + ((err && err.message) || err));
+        });
+      return null;
+    }
+  }
+
+  function setEngineStatus(msg) {
+    const ui = getUI();
+    if (!ui) return;
+    const el = ui.getElementById('engineStatus');
+    if (el) el.textContent = msg;
+  }
+
+  function handleEngineMessage(line) {
+    if (!line) return;
+    if (line.includes('uciok')) {
+      STATE.engineReady = true;
+      setEngineStatus('Engine: ready');
+      if (STATE.pendingAnalyze) {
+        const next = STATE.pendingAnalyze;
+        STATE.pendingAnalyze = null;
+        startEngineJob(next);
+      } else {
+        // trigger an initial analysis if we have a position
+        analyzeCurrentPosition(false).catch(() => {});
+      }
+      return;
+    }
+    if (line.startsWith('info ')) {
+      const info = STATE._currentInfo || {};
+      const scoreMate = line.match(/score mate (-?\d+)/);
+      const scoreCp = line.match(/score cp (-?\d+)/);
+      if (scoreMate) { info.mate = parseInt(scoreMate[1], 10); info.cp = null; }
+      if (scoreCp) { info.cp = parseInt(scoreCp[1], 10); info.mate = null; }
+      const pv = line.match(/ pv (.+)$/);
+      if (pv) {
+        info.pv = pv[1].trim().split(/\s+/);
+      }
+      STATE._currentInfo = info;
+      return;
+    }
+    if (line.startsWith('bestmove ')) {
+      const m = line.match(/^bestmove\s+(\S+)/);
+      const best = m ? m[1] : null;
+      const info = STATE._currentInfo || {};
+      STATE._currentInfo = null;
+      STATE.engineBusy = false;
+      const resolve = STATE._currentResolve;
+      STATE._currentResolve = null;
+      STATE._currentReject = null;
+      if (resolve) resolve({ bestmove: best, info });
+      if (STATE.pendingAnalyze) {
+        const next = STATE.pendingAnalyze;
+        STATE.pendingAnalyze = null;
+        startEngineJob(next);
+      }
+    }
+  }
+
+  function runEngineAnalysis(fen, depth, resolve, reject) {
+    const engine = ensureEngine();
+    if (!engine) { reject(new Error('Engine not available')); return; }
+    const job = { fen, depth, resolve, reject };
+    if (!STATE.engineReady) {
+      STATE.pendingAnalyze = job;
+      return;
+    }
+    if (STATE.engineBusy) {
+      // replace pending job; resolve previous pending as superseded
+      if (STATE.pendingAnalyze && STATE.pendingAnalyze.resolve) {
+        STATE.pendingAnalyze.resolve({ bestmove: null, info: {}, superseded: true });
+      }
+      STATE.pendingAnalyze = job;
+      try { engine.postMessage('stop'); } catch {}
+      return;
+    }
+    startEngineJob(job);
+  }
+
+  function startEngineJob(job) {
+    const engine = STATE.engine;
+    if (!engine) { job.reject(new Error('Engine not available')); return; }
+    STATE.engineBusy = true;
+    STATE._currentInfo = {};
+    STATE._currentResolve = job.resolve;
+    STATE._currentReject = job.reject;
+    try {
+      engine.postMessage('ucinewgame');
+      engine.postMessage('position fen ' + job.fen);
+      engine.postMessage('go depth ' + job.depth);
+      setEngineStatus('Engine: analyzing...');
+    } catch (e) {
+      STATE.engineBusy = false;
+      job.reject(e);
+    }
+  }
+
+  function analyzeFen(fen, depth = 12) {
+    return new Promise((resolve, reject) => {
+      runEngineAnalysis(fen, depth, resolve, reject);
+      // timeout
+      setTimeout(() => {
+        if (STATE._currentResolve === resolve) {
+          try { STATE.engine && STATE.engine.postMessage('stop'); } catch {}
+        }
+      }, 7000);
+    });
+  }
+
+  function scoreToWhiteCp(score, turn) {
+    if (!score) return 0;
+    let cp = 0;
+    if (typeof score.mate === 'number') {
+      cp = score.mate > 0 ? 100000 - score.mate * 100 : -100000 - score.mate * 100;
+    } else if (typeof score.cp === 'number') {
+      cp = score.cp;
+    }
+    // engine score is from side-to-move perspective
+    return turn === 'w' ? cp : -cp;
+  }
+
+  function formatScore(score, turn) {
+    if (!score) return '0.00';
+    if (typeof score.mate === 'number') return `M${score.mate}`;
+    const cp = typeof score.cp === 'number' ? score.cp : 0;
+    const pawns = (cp / 100).toFixed(2);
+    return (cp > 0 ? '+' : '') + pawns;
+  }
+
+  function uciToSanLike(uci) {
+    if (!uci || uci === '(none)') return '-';
+    // Basic UCI to readable square format (e2e4 -> e2-e4). Full SAN needs legal move gen.
+    const m = uci.match(/^([a-h][1-8])([a-h][1-8])([qrbn])?$/);
+    if (!m) return uci;
+    return `${m[1]}-${m[2]}${m[3] ? '=' + m[3].toUpperCase() : ''}`;
+  }
+
+  function classifyMove(prevEvalWhiteCp, currEvalWhiteCp, movedByWhite) {
+    // loss from mover's perspective
+    const loss = movedByWhite ? (prevEvalWhiteCp - currEvalWhiteCp) : (currEvalWhiteCp - prevEvalWhiteCp);
+    const lossCp = Math.max(0, loss);
+    if (lossCp <= 20) return { label: 'Best', cls: 'q-best' };
+    if (lossCp <= 60) return { label: 'Good', cls: 'q-good' };
+    if (lossCp <= 120) return { label: 'Inaccuracy', cls: 'q-inaccuracy' };
+    if (lossCp <= 250) return { label: 'Mistake', cls: 'q-mistake' };
+    return { label: 'Blunder', cls: 'q-blunder' };
+  }
+
+  async function analyzeCurrentPosition(manual = false) {
+    const ui = getUI();
+    if (!ui) return;
+    const analysisBox = ui.getElementById('analysisBox');
+    const sideSel = ui.getElementById('sideSel');
+    const fen = buildFen();
+    ensureEngine();
+    if (!fen) {
+      analysisBox.innerHTML = 'Best move: -<br><span class="small">Board/FEN pawa jacche na. (moves pawa geleo board position capture hoyni)</span>';
+      if (manual) setEngineStatus(STATE.engineReady ? 'Engine: ready (no FEN)' : 'Engine: loading/no FEN');
+      return;
+    }
+
+    // Determine which side to suggest for
+    const turn = fen.split(' ')[1] === 'b' ? 'b' : 'w';
+    const targetSide = sideSel.value === 'auto' ? turn : sideSel.value;
+    let fenToAnalyze = fen;
+    if (targetSide !== turn) {
+      // note only
+    }
+
+    if (!STATE.engineReady && !manual) return;
+    analysisBox.innerHTML = 'Analyzing... <span class="small">(stockfish)</span>';
+
+    try {
+      const result = await analyzeFen(fenToAnalyze, 12);
+      STATE.lastAnalysis = result;
+      const best = uciToSanLike(result.bestmove);
+      const scoreText = formatScore(result.info, turn);
+      const turnName = turn === 'w' ? 'White' : 'Black';
+      const targetName = targetSide === 'w' ? 'White' : 'Black';
+
+      let note = '';
+      if (targetSide !== turn) {
+        note = `<br><span class="small">Note: ekhono ${turnName}-er move. ${targetName}-er best move position change howar por dekhabe (auto analyze on).</span>`;
+      }
+
+      // last move quality (if we have previous fen)
+      let qualityHtml = '';
+      const moves = readMoves();
+      const ply = moves.length;
+      if (ply >= 1 && STATE.fenByPly[ply - 1]) {
+        try {
+          const prevFen = STATE.fenByPly[ply - 1];
+          const prevTurn = prevFen.split(' ')[1] === 'b' ? 'b' : 'w';
+          const prevResult = await analyzeFen(prevFen, 10);
+          const prevWhiteCp = scoreToWhiteCp(prevResult.info, prevTurn);
+          const currWhiteCp = scoreToWhiteCp(result.info, turn);
+          const movedByWhite = (ply % 2 === 1); // last ply was white if odd
+          const q = classifyMove(prevWhiteCp, currWhiteCp, movedByWhite);
+          STATE.lastQuality = q;
+          qualityHtml = `<br>Last move: <span class="quality ${q.cls}">${q.label}</span>`;
+        } catch {
+          // ignore
+        }
+      } else if (ply >= 1) {
+        qualityHtml = `<br>Last move: <span class="quality q-unknown">Unknown</span> <span class="small">(previous position capture nei)</span>`;
+      }
+
+      analysisBox.innerHTML = `Best move (${turnName} turn): <b>${escapeHtml(best)}</b><br>Eval: <b>${escapeHtml(scoreText)}</b>${qualityHtml}${note}`;
+      setEngineStatus('Engine: ready');
+    } catch (e) {
+      analysisBox.innerHTML = `Best move: -<br><span class="small">Analysis failed: ${escapeHtml(String(e && e.message || e))}</span>`;
+      setEngineStatus('Engine: error');
+    }
+  }
+
+  function snapshotFen() {
+    const moves = readMoves();
+    const ply = moves.length;
+    const fen = buildFen();
+    if (fen) {
+      STATE.fenByPly[ply] = fen;
+      // keep memory small
+      const keys = Object.keys(STATE.fenByPly).map(Number).sort((a,b)=>a-b);
+      while (keys.length > 200) {
+        const k = keys.shift();
+        delete STATE.fenByPly[k];
+      }
+      STATE.lastFen = fen;
+      STATE.lastPly = ply;
+    }
+    // Push whenever we have moves or a FEN. This ensures Python gets move updates
+    // even when board FEN capture is unavailable.
+    if (moves.length > 0 || fen) {
+      pushStateToPython(fen, moves, ply);
+    }
+  }
+
+  async function pushStateToPython(fen, moves, ply) {
+    try {
+      const rows = formatMoveRows(moves);
+      const movesText = rows.map(r => `${r.moveNo}. ${r.white}${r.black ? ' ' + r.black : ''}`).join('\n').trim();
+      const names = getPlayerNames();
+      const payload = {
+        fen: fen || '',
+        movesText,
+        ply,
+        orientation: getOrientation(),
+        whiteName: names.whiteName,
+        blackName: names.blackName,
+        source: location.href,
+        ts: Date.now(),
+      };
+      const key = `${fen || ''}|${ply}|${movesText}`;
+      const now = Date.now();
+      // Skip only when already connected and exact same state was sent recently.
+      if (STATE._lastPushKey === key && STATE.pythonConnected && (now - (STATE._lastPushAt || 0) < 3000)) return;
+      // When disconnected, retry same key at most every 2s.
+      if (STATE._lastPushKey === key && !STATE.pythonConnected && (now - (STATE._lastPushAt || 0) < 2000)) return;
+      STATE._lastPushKey = key;
+      STATE._lastPushAt = now;
+
+      let result = null;
+      // Prefer background service worker (extension origin, avoids page PNA/CORS issues).
+      if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+        try {
+          result = await new Promise((resolve) => {
+            let settled = false;
+            const timer = setTimeout(() => {
+              if (settled) return;
+              settled = true;
+              resolve({ ok: false, error: 'background timeout' });
+            }, 3000);
+            try {
+              chrome.runtime.sendMessage({ type: 'PUSH_STATE', payload }, (resp) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                const err = chrome.runtime && chrome.runtime.lastError ? chrome.runtime.lastError.message : '';
+                if (err) resolve({ ok: false, error: err });
+                else resolve(resp || { ok: false, error: 'empty response' });
+              });
+            } catch (e) {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              resolve({ ok: false, error: String((e && e.message) || e) });
+            }
+          });
+        } catch (e) {
+          result = { ok: false, error: String((e && e.message) || e) };
+        }
+      }
+
+      // Fallback: direct fetch from content script (works when PNA/CORS allows it).
+      if (!result || !result.ok) {
+        try {
+          const res = await fetch('http://127.0.0.1:8765/api/state', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            mode: 'cors',
+          });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          result = { ok: true, status: res.status };
+        } catch (e) {
+          if (!result) result = { ok: false, error: String((e && e.message) || e) };
+          else result = { ok: false, error: (result.error ? result.error + ' | fetch: ' : '') + String((e && e.message) || e) };
+        }
+      }
+
+      if (!result || !result.ok) throw new Error((result && result.error) || 'push failed');
+      STATE.pythonConnected = true;
+      STATE.pythonLastError = '';
+      STATE.pythonLastPushAt = Date.now();
+      setPythonStatus(`Python: connected (ply ${ply}, ${moves.length} moves)`, true);
+    } catch (e) {
+      STATE.pythonConnected = false;
+      STATE.pythonLastError = String((e && e.message) || e);
+      const msg = STATE.pythonLastError.slice(0, 80);
+      setPythonStatus(`Python: not connected (${msg})`, false);
+      // Python app may not be running or Chrome blocked the request; retry next tick.
+    }
+  }
+
+  function render() {
+    const host = ensureUI();
+    const root = host.shadowRoot;
+    if (!root) return;
+    const panel = root.querySelector('.panel');
+    if (!panel || !STATE.visible) return;
+
+    const moves = readMoves();
+    const names = getPlayerNames();
+    const key = moves.map(m => m.san).join('|');
+    const statusEl = root.getElementById('status');
+    const wrap = root.getElementById('movesWrap');
+    const countEl = root.getElementById('count');
+
+    statusEl.textContent = lastMoveInfo(moves, names);
+    countEl.textContent = `${moves.length} move${moves.length === 1 ? '' : 's'}`;
+
+    const changed = key !== STATE.lastMovesKey;
+    if (changed) {
+      STATE.lastMovesKey = key;
+      if (moves.length === 0) {
+        wrap.innerHTML = '<div class="empty">No moves yet</div>';
+      } else {
+        const rows = formatMoveRows(moves);
+        const lastPly = moves[moves.length - 1].ply;
+        let html = '<table><thead><tr><th>#</th><th>White</th><th>Black</th></tr></thead><tbody>';
+        for (const row of rows) {
+          const wClass = row.whitePly === lastPly ? 'ply last' : 'ply';
+          const bClass = row.blackPly === lastPly ? 'ply last' : 'ply';
+          html += `<tr>
+            <td class="num">${row.moveNo}.</td>
+            <td>${row.white ? `<span class="${wClass}">${escapeHtml(row.white)}</span>` : ''}</td>
+            <td>${row.black ? `<span class="${bClass}">${escapeHtml(row.black)}</span>` : ''}</td>
+          </tr>`;
+        }
+        html += '</tbody></table>';
+        wrap.innerHTML = html;
+        wrap.scrollTop = wrap.scrollHeight;
+      }
+
+      // snapshot FEN for this ply
+      snapshotFen();
+
+      // auto-analyze on new move (lightweight)
+      const ui = getUI();
+      const sideSel = ui && ui.getElementById('sideSel');
+      if (sideSel) {
+        // auto analyze current position
+        analyzeCurrentPosition(false).catch(() => {});
+      }
+    } else {
+      // still keep FEN snapshot fresh
+      snapshotFen();
+    }
+  }
+
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg && msg.type === 'GET_BOARD') {
+      try { sendResponse(readBoard()); } catch (e) { sendResponse({ ok: false, error: String((e && e.message) || e) }); }
+      return true;
+    }
+    if (msg && msg.type === 'PING') {
+      sendResponse({ ok: true });
+      return true;
+    }
+  });
+
+  function start() {
+    ensureUI();
+    render();
+    requestPageFen();
+
+    const obs = new MutationObserver(() => {
+      if (start._raf) cancelAnimationFrame(start._raf);
+      start._raf = requestAnimationFrame(() => {
+        requestPageFen();
+        render();
+      });
+    });
+    obs.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+
+    setInterval(() => { requestPageFen(); render(); }, 1000);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start);
+  } else {
+    start();
+  }
+})();

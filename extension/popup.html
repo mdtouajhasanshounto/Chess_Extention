@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chess Board PNG</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div>
+        <h1>Chess Board PNG</h1>
+        <p class="sub">LIVE PREVIEW · CHESS.COM</p>
+      </div>
+      <div class="status-wrap">
+        <span id="liveDot" class="dot"></span>
+        <span id="statusText" class="status-text">Connecting...</span>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="card-head"><span class="num">01</span> BOARD</div>
+      <div class="board-frame" id="boardFrame">
+        <canvas id="boardCanvas" width="640" height="640"></canvas>
+      </div>
+      <div class="meta">
+        <span id="metaInfo">No board loaded</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><span class="num">02</span> CONTROLS</div>
+
+      <div class="controls">
+        <button id="refreshBtn" class="btn" title="Refresh now">Refresh</button>
+        <button id="flipBtn" class="btn" title="Flip board view">Flip</button>
+        <label class="toggle">
+          <input type="checkbox" id="liveToggle" checked />
+          <span>Live</span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="coordsToggle" checked />
+          <span>Coords</span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="namesToggle" checked />
+          <span>Names</span>
+        </label>
+      </div>
+
+      <div class="field-label">Theme</div>
+      <div class="segmented" id="themeSegmented">
+        <button data-theme="green" class="active"><i class="swatch sw-green"></i>Green</button>
+        <button data-theme="brown"><i class="swatch sw-brown"></i>Brown</button>
+        <button data-theme="blue"><i class="swatch sw-blue"></i>Blue</button>
+        <button data-theme="gray"><i class="swatch sw-gray"></i>Gray</button>
+      </div>
+      <select id="themeSelect" class="hidden-select">
+        <option value="green" selected>Green</option>
+        <option value="brown">Brown</option>
+        <option value="blue">Blue</option>
+        <option value="gray">Gray</option>
+      </select>
+
+      <div class="field-label">Size</div>
+      <div class="segmented" id="sizeSegmented">
+        <button data-size="320">320</button>
+        <button data-size="420" class="active">420</button>
+        <button data-size="560">560</button>
+        <button data-size="800">800</button>
+      </div>
+      <select id="sizeSelect" class="hidden-select">
+        <option value="320">320px</option>
+        <option value="420" selected>420px</option>
+        <option value="560">560px</option>
+        <option value="800">800px</option>
+      </select>
+
+      <button id="saveBtn" class="btn primary">Save PNG</button>
+    </section>
+
+    <p class="hint">Tip: Keep this popup open for live updates while you play on Chess.com.</p>
+  </div>
+  <script src="pieces.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

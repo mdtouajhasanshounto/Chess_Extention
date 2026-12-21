@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chess Board PNG</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div>
+        <h1>Chess Board PNG</h1>
+        <p class="sub">Live preview from Chess.com</p>
+      </div>
+      <div class="status-wrap">
+        <span id="liveDot" class="dot"></span>
+        <span id="statusText" class="status-text">Connecting...</span>
+      </div>
+    </header>
+
+    <div class="board-card">
+      <div class="board-frame">
+        <canvas id="boardCanvas" width="640" height="640"></canvas>
+      </div>
+      <div class="meta">
+        <span id="metaInfo">No board loaded</span>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button id="refreshBtn" class="btn secondary" title="Refresh now">Refresh</button>
+      <label class="toggle">
+        <input type="checkbox" id="liveToggle" checked />
+        <span>Live</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="coordsToggle" checked />
+        <span>Coords</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="namesToggle" checked />
+        <span>Names</span>
+      </label>
+      <button id="flipBtn" class="btn secondary" title="Flip board view">Flip</button>
+    </div>
+
+    <div class="controls">
+      <label class="select-label">
+        Theme
+        <select id="themeSelect">
+          <option value="green" selected>Green</option>
+          <option value="brown">Brown</option>
+          <option value="blue">Blue</option>
+          <option value="gray">Gray</option>
+        </select>
+      </label>
+      <label class="select-label">
+        Size
+        <select id="sizeSelect">
+          <option value="320">320px</option>
+          <option value="420" selected>420px</option>
+          <option value="560">560px</option>
+          <option value="800">800px</option>
+        </select>
+      </label>
+      <button id="saveBtn" class="btn primary">Save PNG</button>
+    </div>
+
+    <p class="hint">Tip: Keep this popup open for live updates while you play on Chess.com.</p>
+  </div>
+  <script src="pieces.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

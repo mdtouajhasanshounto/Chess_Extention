@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Game Review — ChessLiveAnalyzer</title>
+  <link rel="stylesheet" href="review.css" />
+</head>
+<body>
+  <div class="app">
+    <main class="board-area">
+      <div class="player-bar">
+        <div class="avatar" id="avatarTop">?</div>
+        <div class="player-name" id="nameTop">Opponent</div>
+        <div class="clock" id="clockTop">--:--</div>
+      </div>
+      <div class="board-row">
+        <div class="eval-bar-wrap" title="Evaluation">
+          <div class="eval-num" id="evalNumTop"></div>
+          <div class="eval-bar"><div class="eval-white" id="evalWhite"></div></div>
+          <div class="eval-num" id="evalNumBottom">0.0</div>
+        </div>
+        <div class="board-wrap" id="boardWrap">
+          <div class="board" id="board" aria-label="Chess board"></div>
+          <div class="promo-chooser hidden" id="promoChooser"></div>
+        </div>
+      </div>
+      <div class="player-bar">
+        <div class="avatar" id="avatarBottom">?</div>
+        <div class="player-name" id="nameBottom">You</div>
+        <button class="mini-btn" id="flipBtn" type="button" title="Board উল্টাও">⇅ Flip</button>
+        <div class="clock" id="clockBottom">--:--</div>
+      </div>
+      <div class="board-message" id="boardMessage">লোড হচ্ছে…</div>
+    </main>
+
+    <aside class="panel">
+      <div class="panel-head">
+        <button class="head-icon hidden" id="backBtn" type="button" title="Summary-তে ফিরো">←</button>
+        <div class="panel-title"><span class="title-badge">★</span> Game Review</div>
+        <button class="head-icon" id="reloadBtn" type="button" title="আবার লোড">↻</button>
+      </div>
+      <nav class="tabs" id="tabs">
+        <button data-tab="review" class="active" type="button">Review</button>
+        <button data-tab="free" type="button">নিজে খেলো</button>
+        <button data-tab="puzzle" type="button">Puzzle</button>
+        <button data-tab="pgn" type="button">PGN</button>
+      </nav>
+      <div class="status-bar" id="statusBar" role="status">⏳ Analysis লোড হচ্ছে…</div>
+
+      <div class="panel-scroll" id="panelScroll">
+        <section class="tab-page" id="page-review">
+          <div id="summaryView">
+            <div class="coach-row">
+              <div class="coach-avatar">♞</div>
+              <div class="coach-bubble" id="coachSummary">তোমার game-টা দেখছি…</div>
+            </div>
+            <canvas id="evalGraph" class="eval-graph" width="720" height="150"></canvas>
+            <div class="players-head">
+              <span></span><span id="accNameWhite">White</span><span id="accNameBlack">Black</span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-label">Players</span>
+              <span class="avatar-cell"><span class="avatar small" id="avatarWhite">?</span></span>
+              <span class="avatar-cell"><span class="avatar small" id="avatarBlack">?</span></span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-label">Accuracy</span>
+              <span class="acc-box light" id="accuracyWhite">—</span>
+              <span class="acc-box" id="accuracyBlack">—</span>
+            </div>
+            <div class="stat-row" id="skillsRow">
+              <span class="stat-label">Skills</span>
+              <span class="skill-val" id="skillsWhite"></span>
+              <span class="skill-val" id="skillsBlack"></span>
+            </div>
+            <div class="counts" id="countsTable"></div>
+            <div class="stat-row rating-row">
+              <span class="stat-label">Game Rating</span>
+              <span class="acc-box light" id="ratingWhite">—</span>
+              <span class="acc-box" id="ratingBlack">—</span>
+            </div>
+            <h3 class="advanced-title">Advanced Stats</h3>
+            <div id="advancedStats"></div>
+            <button class="start-review" id="startReviewBtn" type="button">Start Review</button>
+          </div>
+
+          <div id="reviewView" class="hidden">
+            <div class="coach-row">
+              <div class="coach-avatar">♞</div>
+              <div class="coach-bubble">
+                <div class="coach-move-line">
+                  <span class="class-icon" id="coachClassIcon">★</span>
+                  <span id="coachClassLabel">Best</span>
+                  <span class="coach-eval" id="coachEval">+0.00</span>
+                </div>
+                <div class="coach-explain hidden" id="coachExplain"></div>
+              </div>
+            </div>
+            <div class="explain-next">
+              <button class="btn-dark" id="explainBtn" type="button">💡 Explain</button>
+              <button class="btn-green" id="nextMoveBtn" type="button">Next ➜</button>
+            </div>
+            <div class="moves-head">
+              <span>চালগুলো</span>
+              <span class="scroll-btns">
+                <button id="movesUpBtn" type="button" title="ওপরে scroll">▲</button>
+                <button id="movesDownBtn" type="button" title="নিচে scroll">▼</button>
+              </span>
+            </div>
+            <div class="moves-wrap" id="movesWrap">
+              <div class="moves-grid" id="movesGrid"></div>
+            </div>
+            <canvas id="evalGraph2" class="eval-graph" width="720" height="130"></canvas>
+            <div class="playback">
+              <button id="pbStart" type="button" title="শুরুতে">|◀</button>
+              <button id="pbPrev" type="button" title="আগের চাল">◀</button>
+              <button id="pbPlay" type="button" title="Autoplay">▶</button>
+              <button id="pbNext" type="button" title="পরের চাল">▶</button>
+              <button id="pbEnd" type="button" title="শেষে">▶|</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="tab-page hidden" id="page-free">
+          <div class="coach-row">
+            <div class="coach-avatar">♞</div>
+            <div class="coach-bubble">নিজে খেলো — সাদা আর কালো, দুই পাশের চালই তুমি দাও। Piece drag করে বা click করে চাল দাও, আটকে গেলে Hint নাও।</div>
+          </div>
+          <div class="btn-row">
+            <button class="btn-green" id="hintBtn" type="button">💡 Hint</button>
+            <button class="btn-dark" id="undoBtn" type="button">↩ Undo</button>
+            <button class="btn-dark" id="resetFreeBtn" type="button">⟲ Reset</button>
+          </div>
+          <div class="hint-panel hidden" id="hintPanel"></div>
+          <h3 class="section-title">তোমার চালগুলো</h3>
+          <div class="free-history" id="freeHistory">এখনো কোনো চাল দাওনি।</div>
+          <p class="hint">Review-তে যে চালটা দেখছিলে, সেই position থেকেই শুরু হবে। Offline-এও চলবে — শুধু Python app চালু থাকলেই হবে।</p>
+        </section>
+
+        <section class="tab-page hidden" id="page-puzzle">
+          <div class="coach-row">
+            <div class="coach-avatar">♞</div>
+            <div class="coach-bubble" id="puzzleBubble">তোমার ভুলগুলো থেকে puzzle বানানো হয়েছে। সেরা চালটা খুঁজে বের করো!</div>
+          </div>
+          <div class="puzzle-meta" id="puzzleMeta">—</div>
+          <div class="btn-row">
+            <button class="btn-green" id="puzzleHintBtn" type="button">💡 Hint</button>
+            <button class="btn-dark" id="solutionBtn" type="button">Solution</button>
+            <button class="btn-dark" id="nextPuzzleBtn" type="button">পরের Puzzle ▶</button>
+          </div>
+          <div class="hint-panel hidden" id="puzzleHintPanel"></div>
+        </section>
+
+        <section class="tab-page hidden" id="page-pgn">
+          <h3 class="section-title">PGN Paste করে Analysis</h3>
+          <textarea id="pgnInput" rows="9" spellcheck="false" placeholder="এখানে PGN paste করো…"></textarea>
+          <button class="start-review" id="analyzePgnBtn" type="button">PGN Analyze করো</button>
+          <button class="btn-dark wide" id="copyPgnBtn" type="button">📋 চলতি Game-এর PGN Copy করো</button>
+          <p class="hint">Offline-এও চলবে — internet লাগবে না, শুধু তোমার PC-তে Python app-টা চালু থাকলেই হবে। PGN copy করে রেখে পরে paste করেও analysis, নিজে খেলা আর puzzle — সবই করা যাবে।</p>
+        </section>
+      </div>
+    </aside>
+  </div>
+  <script src="pieces.js"></script>
+  <script src="review.js"></script>
+</body>
+</html>

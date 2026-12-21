@@ -1,0 +1,1465 @@
+(() => {
+  if (window.__chessMoveOverlayInit) return;
+  window.__chessMoveOverlayInit = true;
+
+  const STATE = {
+    visible: true,
+    minimized: false,
+    pythonConnected: false,
+    pythonLastError: '',
+    pythonLastPushAt: 0,
+    lastMovesKey: '',
+    lastFen: '',
+    lastPly: -1,
+    fenByPly: {}, // ply -> fen captured while overlay running
+    engine: null,
+    engineReady: false,
+    engineBusy: false,
+    pendingAnalyze: null,
+    lastAnalysis: null,
+    lastQuality: null,
+    analysisCache: new Map(), // fen -> engine result (avoid re-search)
+    autoAnalyzeRunning: false,
+    autoAnalyzePending: false,
+    gameResult: '',
+    _lastPushKey: '',
+    _lastPushAt: 0,
+  };
+
+  function detectGameResult() {
+    // Look only inside modal / game-over / result containers so chat or
+    // move-list text cannot trigger a false game-over.
+    try {
+      const boxes = document.querySelectorAll(
+        '[class*="game-over"], [class*="gameOver"], [class*="modal"], ' +
+        '[class*="result"], [data-cy*="game-over"], [data-cy*="result"]'
+      );
+      for (const box of boxes) {
+        const text = (box.innerText || box.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!text || text.length > 400) continue;
+        const m = text.match(
+          /(you won|you lost|you win|you lose|draw|stalemate|checkmate|resign\w*|timeout|time out|won by [a-z ]+|wins)/i
+        );
+        if (m && /(won|lost|win|lose|draw|stalemate|checkmate|resign|timeout|time out)/i.test(text)) {
+          // Keep it short: headline + reason, e.g. "You Won! by checkmate"
+          const short = text.slice(0, 120);
+          if (/you (won|win|lost|lose)|draw|stalemate/i.test(short)) return short;
+          if (/won|resign|timeout|checkmate/i.test(short)) return short;
+        }
+      }
+    } catch {}
+    return '';
+  }
+
+  function getOrientation() {
+    const board = document.querySelector('wc-chess-board, chess-board');
+    if (!board) return 'white';
+    if (board.classList.contains('flipped')) return 'black';
+    const flipped = board.getAttribute('data-flipped');
+    if (flipped === 'true' || flipped === '1') return 'black';
+    return 'white';
+  }
+
+  function getPlayerNames() {
+    let whiteName = 'White';
+    let blackName = 'Black';
+    const nameEls = Array.from(document.querySelectorAll(
+      '[data-test-element="user-tagline-username"], .user-username-component, .cc-user-username-white .cc-user-username-component, .cc-user-username-black .cc-user-username-component'
+    )).map((n) => n.textContent.trim()).filter(Boolean);
+
+    if (nameEls.length >= 2) {
+      const orientation = getOrientation();
+      const top = nameEls[0];
+      const bottom = nameEls[nameEls.length - 1];
+      if (orientation === 'white') {
+        blackName = top;
+        whiteName = bottom;
+      } else {
+        whiteName = top;
+        blackName = bottom;
+      }
+    }
+    return { whiteName, blackName };
+  }
+
+  function normalizeFigurine(value) {
+    if (!value) return '';
+    const v = String(value).trim();
+    const unicodeMap = {
+      '\u2654': 'K', '\u2655': 'Q', '\u2656': 'R', '\u2657': 'B', '\u2658': 'N',
+      '\u2659': '',
+      '\u265A': 'K', '\u265B': 'Q', '\u265C': 'R', '\u265D': 'B', '\u265E': 'N',
+      '\u265F': '',
+    };
+    if (unicodeMap[v] !== undefined) return unicodeMap[v];
+    if (/^[KQRBNkqrbn]$/.test(v)) return v.toUpperCase();
+    const lower = v.toLowerCase();
+    if (lower === 'king') return 'K';
+    if (lower === 'queen') return 'Q';
+    if (lower === 'rook') return 'R';
+    if (lower === 'bishop') return 'B';
+    if (lower === 'knight') return 'N';
+    return '';
+  }
+
+  function extractSanFromNode(node) {
+    if (!node) return '';
+    const target = node.querySelector('.node-highlight-content') || node;
+
+    // Prefer explicit attributes when Chess.com exposes them.
+    for (const attr of ['data-san', 'data-latin', 'data-move', 'data-notation']) {
+      const v = target.getAttribute && target.getAttribute(attr);
+      if (v && v.trim()) return normalizeSanText(v);
+    }
+    const uci = target.getAttribute && (target.getAttribute('data-uci') || target.getAttribute('data-move-uci'));
+    if (uci) return uci.trim();
+
+    // Find the figurine piece letter. Chess.com often renders it as an icon,
+    // so textContent alone gives e.g. "xe4" instead of "Nxe4".
+    let piece = normalizeFigurine(target.getAttribute && target.getAttribute('data-figurine'));
+    if (!piece && target.querySelector) {
+      const fig = target.querySelector('[data-figurine]');
+      if (fig) piece = normalizeFigurine(fig.getAttribute('data-figurine'));
+    }
+    if (!piece && target.querySelector) {
+      const icon = target.querySelector('[class*="icon-font-chess"]');
+      if (icon) {
+        const cls = String(icon.className || '');
+        for (const [name, letter] of [['king','K'],['queen','Q'],['rook','R'],['bishop','B'],['knight','N']]) {
+          if (cls.toLowerCase().includes(name)) { piece = letter; break; }
+        }
+      }
+    }
+
+    const clone = target.cloneNode ? target.cloneNode(true) : target;
+    if (clone.querySelectorAll) {
+      clone.querySelectorAll('.move-time, .icon-font-chess, [class*="timestamp"], [class*="classification"], .move-number').forEach((el) => el.remove());
+    }
+    let raw = (clone.textContent || '').replace(/\s+/g, '').trim();
+    let san = normalizeSanText(raw);
+    if (piece && san && !/^[KQRBN]/.test(san) && !/^O-O/.test(san)) {
+      san = piece + san;
+    }
+    return san;
+  }
+
+  function normalizeSanText(text) {
+    let san = String(text || '').replace(/\s+/g, '').trim();
+    san = san.replace(/^\d+\.{1,3}/, '');
+    san = san.replace(/[!?]+$/, '');
+    san = san.replace(/0-0-0/g, 'O-O-O').replace(/0-0/g, 'O-O');
+    return san;
+  }
+
+  function readMoves() {
+    const selectors = [
+      'wc-simple-move-list .node.main-line-ply',
+      'wc-simple-move-list .node',
+      'wc-move-list .node',
+      'vertical-move-list .node',
+      '.move-list .node',
+      '.node-highlight-content',
+      '[data-ply]',
+    ];
+    let plyNodes = [];
+    for (const sel of selectors) {
+      const found = deepQueryAll(document, sel);
+      if (found.length) { plyNodes = found; break; }
+    }
+
+    const moves = [];
+    const seen = new Set();
+
+    for (const el of plyNodes) {
+      try { if (el.closest && el.closest('.variation')) continue; } catch {}
+      // Skip wrapper rows that only contain child ply nodes.
+      try {
+        if (el.querySelector && el.querySelector('.node') && !el.hasAttribute('data-ply')) continue;
+      } catch {}
+      if (el.classList && el.classList.contains('move-number')) continue;
+
+      let ply = null;
+      const dp = el.getAttribute && (el.getAttribute('data-ply') || el.getAttribute('data-node-ply'));
+      if (dp && /^\d+$/.test(dp)) ply = parseInt(dp, 10);
+
+      const san = extractSanFromNode(el);
+      if (!san || /^\d+$/.test(san)) continue;
+      if (/^(1-0|0-1|1\/2-1\/2|\*)$/.test(san)) continue;
+
+      const key = ply ? `${ply}:${san}` : `${moves.length}:${san}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      moves.push({ san, ply });
+    }
+
+    if (moves.length === 0) {
+      const lists = deepQueryAll(document, 'wc-simple-move-list, .move-list, vertical-move-list');
+      for (const list of lists) {
+        const text = (list.innerText || list.textContent || '').trim();
+        const tokens = text.split(/\s+/).filter(Boolean);
+        for (const raw of tokens) {
+          const t = normalizeSanText(raw);
+          if (!t || /^\d+$/.test(t)) continue;
+          if (/^(1-0|0-1|1\/2-1\/2|\*)$/.test(t)) continue;
+          moves.push({ san: t, ply: null });
+        }
+        if (moves.length) break;
+      }
+    }
+
+    for (let i = 0; i < moves.length; i++) {
+      if (!moves[i].ply) moves[i].ply = i + 1;
+    }
+    return moves;
+  }
+
+  function formatMoveRows(moves) {
+    const rows = [];
+    for (let i = 0; i < moves.length; i += 2) {
+      const moveNo = Math.floor(i / 2) + 1;
+      const white = moves[i] ? moves[i].san : '';
+      const black = moves[i + 1] ? moves[i + 1].san : '';
+      rows.push({ moveNo, white, black, whitePly: i + 1, blackPly: i + 2 });
+    }
+    return rows;
+  }
+
+  function deepQueryAll(root, selector, out = []) {
+    if (!root || !root.querySelectorAll) return out;
+    try { root.querySelectorAll(selector).forEach((el) => out.push(el)); } catch {}
+    // The board element itself holds pieces in ITS shadow root.
+    if (root.shadowRoot) deepQueryAll(root.shadowRoot, selector, out);
+    const all = root.querySelectorAll ? root.querySelectorAll('*') : [];
+    for (const el of all) {
+      if (el && el.shadowRoot) deepQueryAll(el.shadowRoot, selector, out);
+    }
+    return out;
+  }
+
+  function findBoard() {
+    const direct = document.querySelector('wc-chess-board, chess-board, #board-play-computer, .board');
+    if (direct) return direct;
+    // shadow DOM search
+    const all = document.querySelectorAll('*');
+    for (const el of all) {
+      if (el.shadowRoot) {
+        const found = el.shadowRoot.querySelector('wc-chess-board, chess-board, .board');
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  function readBoard() {
+    const board = findBoard();
+    if (!board) return { ok: false, error: 'No chess board found on this page.' };
+    const orientation = getOrientation();
+    const pieces = [];
+    const seen = new Set();
+
+    const pieceEls = deepQueryAll(board, '.piece');
+    // Also try direct children if deepQueryAll missed (board itself)
+    if (pieceEls.length === 0) {
+      board.querySelectorAll('.piece').forEach((el) => pieceEls.push(el));
+    }
+
+    const addPiece = (color, type, file, rank) => {
+      if (!(file >= 1 && file <= 8 && rank >= 1 && rank <= 8)) return;
+      const key = `${file}${rank}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      pieces.push({ color, type, file, rank });
+    };
+    pieceEls.forEach((el) => {
+      const classes = Array.from(el.classList || []);
+      const pieceClass = classes.find((c) => /^[wb][prnbqk]$/.test(c));
+      if (!pieceClass) return;
+      const squareClass = classes.find((c) => /^square-\d\d$/.test(c));
+      if (squareClass) {
+        addPiece(pieceClass[0], pieceClass[1],
+          parseInt(squareClass[7], 10), parseInt(squareClass[8], 10));
+        return;
+      }
+      const ds = el.getAttribute && el.getAttribute('data-square');
+      if (ds && /^[a-h][1-8]$/.test(ds)) {
+        addPiece(pieceClass[0], pieceClass[1], ds.charCodeAt(0) - 96, parseInt(ds[1], 10));
+        return;
+      }
+      // Square from CSS transform: translate(file*100%, rank*100%)
+      const style = (el.getAttribute && el.getAttribute('style')) || '';
+      const m = style.match(/translate\((-?\d+(?:\.\d+)?)%\s*,\s*(-?\d+(?:\.\d+)?)%\)/);
+      if (m) {
+        const fx = Math.round(parseFloat(m[1]) / 100);
+        const fy = Math.round(parseFloat(m[2]) / 100);
+        const flipped = orientation === 'black';
+        addPiece(pieceClass[0], pieceClass[1],
+          flipped ? 8 - fx : fx + 1,
+          flipped ? fy + 1 : 8 - fy);
+      }
+    });
+
+    // Fallback: pieces anywhere on the page (board wrappers vary)
+    if (pieces.length === 0) {
+      const everywhere = deepQueryAll(document, '.piece');
+      everywhere.forEach((el) => {
+        const classes = Array.from(el.classList || []);
+        const pieceClass = classes.find((c) => /^[wb][prnbqk]$/.test(c));
+        const squareClass = classes.find((c) => /^square-\d\d$/.test(c));
+        if (!pieceClass || !squareClass) return;
+        const file = parseInt(squareClass[7], 10);
+        const rank = parseInt(squareClass[8], 10);
+        const key = `${file}${rank}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        pieces.push({ color: pieceClass[0], type: pieceClass[1], file, rank });
+      });
+    }
+
+    // Fallback: data attributes
+    if (pieces.length === 0) {
+      const dataEls = deepQueryAll(board, '[data-piece][data-square]');
+      dataEls.forEach((el) => {
+        const p = (el.getAttribute('data-piece') || '').toLowerCase();
+        const sq = el.getAttribute('data-square') || '';
+        if (!/^[wb][prnbqk]$/.test(p)) return;
+        let file, rank;
+        if (/^[a-h][1-8]$/.test(sq)) { file = sq.charCodeAt(0) - 96; rank = parseInt(sq[1], 10); }
+        else if (/^\d\d$/.test(sq)) { file = parseInt(sq[0], 10); rank = parseInt(sq[1], 10); }
+        else return;
+        const key = `${file}${rank}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        pieces.push({ color: p[0], type: p[1], file, rank });
+      });
+    }
+
+    const names = getPlayerNames();
+    return { ok: true, orientation, pieces, pieceCount: pieces.length, whiteName: names.whiteName, blackName: names.blackName, url: location.href, ts: Date.now() };
+  }
+
+  let cachedPageFen = null;
+  let cachedPageFenAt = 0;
+
+  function requestPageFen() {
+    try {
+      const id = 'fen_' + Math.random().toString(36).slice(2);
+      const handler = (e) => {
+        if (e.data && e.data.type === 'CHESS_EXT_FEN' && e.data.id === id) {
+          window.removeEventListener('message', handler);
+          if (e.data.fen && typeof e.data.fen === 'string') {
+            cachedPageFen = e.data.fen;
+            cachedPageFenAt = Date.now();
+          }
+        }
+      };
+      window.addEventListener('message', handler);
+      const s = document.createElement('script');
+      s.textContent = `(function(){
+        try {
+          let fen = null;
+          const b = document.querySelector('wc-chess-board') || document.querySelector('chess-board');
+          const tryFns = (obj, names) => {
+            if (!obj) return null;
+            for (const n of names) {
+              try {
+                const v = obj[n];
+                if (typeof v === 'function') {
+                  const r = v.call(obj);
+                  if (typeof r === 'string' && r.includes('/')) return r;
+                } else if (typeof v === 'string' && v.includes('/')) {
+                  return v;
+                }
+              } catch {}
+            }
+            return null;
+          };
+          if (b) {
+            fen = fen || tryFns(b.game, ['getFEN','fen','getFen','toFEN']);
+            fen = fen || tryFns(b, ['getFEN','fen','getFen']);
+            // some builds expose props
+            try {
+              if (!fen && b.game && b.game.position && typeof b.game.position.fen === 'function') {
+                const r = b.game.position.fen();
+                if (typeof r === 'string' && r.includes('/')) fen = r;
+              }
+            } catch {}
+          }
+          if (!fen && window.game) fen = tryFns(window.game, ['getFEN','fen','getFen']);
+          window.postMessage({type:'CHESS_EXT_FEN', id:${JSON.stringify(id)}, fen: fen || null}, '*');
+        } catch(e) {
+          window.postMessage({type:'CHESS_EXT_FEN', id:${JSON.stringify(id)}, fen: null}, '*');
+        }
+      })();`;
+      document.documentElement.appendChild(s);
+      s.remove();
+      setTimeout(() => window.removeEventListener('message', handler), 800);
+    } catch {}
+  }
+
+  function buildFen() {
+    const board = readBoard();
+    if (board.ok && board.pieces && board.pieces.length > 0) {
+      const grid = Array.from({ length: 8 }, () => Array(8).fill(null));
+      for (const p of board.pieces) {
+        const r = p.rank - 1;
+        const f = p.file - 1;
+        if (r >= 0 && r < 8 && f >= 0 && f < 8) grid[7 - r][f] = p;
+      }
+      let placement = '';
+      for (let r = 0; r < 8; r++) {
+        let empty = 0;
+        for (let f = 0; f < 8; f++) {
+          const p = grid[r][f];
+          if (!p) { empty++; continue; }
+          if (empty) { placement += String(empty); empty = 0; }
+          const map = { k: 'k', q: 'q', r: 'r', b: 'b', n: 'n', p: 'p' };
+          let ch = map[p.type] || 'p';
+          placement += p.color === 'w' ? ch.toUpperCase() : ch;
+        }
+        if (empty) placement += String(empty);
+        if (r < 7) placement += '/';
+      }
+      const moves = readMoves();
+      const turn = (moves.length % 2 === 0) ? 'w' : 'b';
+      const castling = guessCastling(board.pieces);
+      return `${placement} ${turn} ${castling} - 0 ${Math.floor(moves.length / 2) + 1}`;
+    }
+
+    // Fallback: page-provided FEN
+    if (cachedPageFen && (Date.now() - cachedPageFenAt) < 5000) return cachedPageFen;
+    return null;
+  }
+
+  function guessCastling(pieces) {
+    const has = (color, type, file, rank) => pieces.some(p => p.color === color && p.type === type && p.file === file && p.rank === rank);
+    let s = '';
+    if (has('w','k',5,1) && has('w','r',8,1)) s += 'K';
+    if (has('w','k',5,1) && has('w','r',1,1)) s += 'Q';
+    if (has('b','k',5,8) && has('b','r',8,8)) s += 'k';
+    if (has('b','k',5,8) && has('b','r',1,8)) s += 'q';
+    return s || '-';
+  }
+
+  function lastMoveInfo(moves, names) {
+    if (!moves.length) return 'Game suru hoyni / kono move nei';
+    const last = moves[moves.length - 1];
+    const isWhiteMove = last.ply % 2 === 1;
+    const sideLabel = isWhiteMove ? (names.whiteName || 'White') : (names.blackName || 'Black');
+    const generic = (sideLabel === 'White' || sideLabel === 'Black');
+    const who = generic ? (isWhiteMove ? 'White' : 'Black') : sideLabel;
+    return `Last: ${who} - ${pieceIconSan(last.san, isWhiteMove)} ${last.san}`;
+  }
+
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  // Piece icons: white = outline, black = filled (same as Python UI).
+  const PIECE_ICONS = {
+    K: ['♔', '♚'], Q: ['♕', '♛'], R: ['♖', '♜'],
+    B: ['♗', '♝'], N: ['♘', '♞'], P: ['♙', '♟'],
+  };
+  function pieceIconSan(san, isWhite) {
+    const t = String(san || '');
+    let piece = 'P';
+    if (/^(O-O|0-0)/.test(t)) piece = 'K';
+    else if (/^[KQRBN]/.test(t)) piece = t[0];
+    return PIECE_ICONS[piece][isWhite ? 0 : 1];
+  }
+  function pieceIconUci(uci, fen) {
+    // Piece standing on the UCI from-square in the given FEN.
+    try {
+      const m = String(uci || '').match(/^([a-h])([1-8])/);
+      if (!m || !fen) return '♙';
+      const file = m[1].charCodeAt(0) - 97;
+      const rank = 8 - Number(m[2]);
+      const rows = String(fen).split(' ')[0].split('/');
+      let col = 0;
+      for (const ch of rows[rank] || '') {
+        if (/[1-8]/.test(ch)) { col += Number(ch); continue; }
+        if (col === file) {
+          const isWhite = ch === ch.toUpperCase();
+          return PIECE_ICONS[ch.toUpperCase()][isWhite ? 0 : 1];
+        }
+        col += 1;
+      }
+    } catch {}
+    return '♙';
+  }
+  function evalBarHtml(whiteCp) {
+    const cp = Math.max(-1500, Math.min(1500, whiteCp || 0));
+    const whiteShare = 1 / (1 + Math.exp(-0.00368208 * cp));
+    const blackPct = Math.round((1 - whiteShare) * 100);
+    return `<div class="evalbar"><div class="evalbar-black" style="width:${blackPct}%"></div>` +
+      `<div class="evalbar-mark" style="left:${blackPct}%"></div></div>`;
+  }
+  function gameOverBannerHtml(resultText) {
+    const low = String(resultText || '').toLowerCase();
+    let headline = '🏁 খেলা শেষ';
+    if (/you (won|win)/.test(low)) headline = '🏆 আপনি জিতে গেছেন!';
+    else if (/you (lost|lose)/.test(low)) headline = 'আপনি হেরে গেছেন';
+    else if (/draw|stalemate/.test(low)) headline = '🤝 ড্র হয়েছে';
+    return `<div class="gameover"><div class="gameover-title">${headline}</div>` +
+      `<div class="small">${escapeHtml(resultText)}</div></div>`;
+  }
+
+  function ensureUI() {
+    let host = document.getElementById('chess-move-overlay-host');
+    if (host) return host;
+
+    host = document.createElement('div');
+    host.id = 'chess-move-overlay-host';
+    host.attachShadow({ mode: 'open' });
+
+    const style = document.createElement('style');
+    style.textContent = `
+      :host { all: initial; }
+      * { box-sizing: border-box; }
+      .panel {
+        position: fixed; top: 80px; right: 20px;
+        width: 280px;
+        background: #f2e7d3; color: #1c1712;
+        border: 1px solid #e0d0b4; border-radius: 16px;
+        box-shadow: 0 12px 32px rgba(23,19,16,0.35);
+        font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+        font-size: 12px; z-index: 2147483647; overflow: hidden; user-select: none;
+      }
+      .header {
+        display: flex; align-items: center; gap: 6px;
+        padding: 9px 10px 4px; cursor: move;
+      }
+      .header .titles { flex: 1; min-width: 0; }
+      .header .title { font-size: 13px; font-weight: 800; white-space: nowrap; }
+      .header .subtitle {
+        font-family: Consolas, monospace; font-size: 8px; letter-spacing: 1px;
+        color: #6d5c46; font-weight: 700; white-space: nowrap;
+      }
+      .live-pill {
+        background: #171310; color: #f6ead6; border-radius: 10px;
+        padding: 3px 8px; font-size: 10px; font-weight: 800; white-space: nowrap;
+      }
+      .live-pill .dot { color: #58d68a; }
+      .live-pill.over .dot { color: #ff5a26; }
+      .icon-btn {
+        background: #171310; color: #f6ead6; border: none; border-radius: 7px;
+        width: 22px; height: 22px; cursor: pointer; font-size: 12px;
+        line-height: 22px; padding: 0; flex: none;
+      }
+      .icon-btn:hover { background: #2b231c; }
+      .body { padding: 4px 10px 9px; }
+      .status {
+        color: #6d5c46; font-size: 11px; font-weight: 700; height: 18px;
+        line-height: 18px; margin-bottom: 6px; white-space: nowrap;
+        overflow: hidden; text-overflow: ellipsis;
+      }
+      .card { background: #171310; border-radius: 14px; padding: 9px 11px; margin-bottom: 7px; }
+      .card-head {
+        font-family: Consolas, monospace; font-size: 9px; letter-spacing: 2px;
+        color: #b7a68c; font-weight: 700; margin-bottom: 4px;
+      }
+      .card-head .num { color: #ff5a26; }
+      .analysis { color: #f6ead6; min-height: 112px; }
+      .eval-row { display: flex; align-items: baseline; gap: 8px; }
+      .eval-num {
+        font-family: Consolas, monospace; font-size: 28px; font-weight: 800;
+        color: #f6ead6; min-width: 92px;
+      }
+      .eval-text { color: #b7a68c; font-size: 11px; }
+      .evalbar {
+        position: relative; height: 10px; border-radius: 5px;
+        background: #fff8ec; overflow: hidden; margin: 3px 0 7px;
+      }
+      .evalbar-black { position: absolute; left: 0; top: 0; bottom: 0; background: #000; }
+      .evalbar-mark { position: absolute; top: 0; bottom: 0; width: 3px; background: #ff5a26; }
+      .best-label {
+        font-family: Consolas, monospace; font-size: 9px; letter-spacing: 2px;
+        color: #b7a68c; font-weight: 700;
+      }
+      .best-row { display: flex; align-items: center; gap: 6px; height: 30px; }
+      .best-icon { color: #f6ead6; font-size: 21px; }
+      .best-move { color: #ff8a4c; font-size: 19px; font-weight: 800; }
+      .best-note { color: #b7a68c; font-size: 10px; }
+      .last-row { display: flex; align-items: center; gap: 6px; height: 20px; }
+      .last-move { color: #f6ead6; font-size: 12px; flex: 1; white-space: nowrap;
+        overflow: hidden; text-overflow: ellipsis; }
+      .gameover { text-align: center; padding: 18px 4px; }
+      .gameover-title { color: #ff8a4c; font-size: 19px; font-weight: 800; margin-bottom: 4px; }
+      .moves { height: 132px; overflow-y: scroll; overflow-x: hidden; }
+      .moves::-webkit-scrollbar { width: 12px; }
+      .moves::-webkit-scrollbar-track { background: #2b231c; border-radius: 6px; }
+      .moves::-webkit-scrollbar-thumb { background: #ff5a26; border-radius: 6px; }
+      table { width: 100%; border-collapse: collapse; font-size: 12px; color: #f6ead6; }
+      th, td { padding: 3px 5px; text-align: left; }
+      th {
+        position: sticky; top: 0; background: #171310; color: #b7a68c;
+        font-family: Consolas, monospace; font-size: 9px; letter-spacing: 1px;
+        border-bottom: 1px solid #3a2f24;
+      }
+      td.num { width: 32px; color: #b7a68c; }
+      td { border-bottom: 1px solid #2b231c; }
+      .ply { display: inline-block; padding: 1px 4px; border-radius: 4px; }
+      .ply.last { background: #2b231c; color: #ff8a4c; font-weight: 800; }
+      .empty { padding: 10px 8px; color: #b7a68c; font-size: 11px; text-align: center; }
+      .row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+      button.action {
+        flex: 1; background: #171310; color: #f6ead6; border: none;
+        border-radius: 9px; font-size: 12px; font-weight: 800;
+        padding: 8px 4px; cursor: pointer; white-space: nowrap;
+      }
+      button.action:hover { background: #2b231c; }
+      button.action.accent { background: #ff5a26; color: #fff; }
+      button.action.accent:hover { background: #ff6c3d; }
+      .segmented { display: flex; gap: 4px; background: #171310; border-radius: 10px; padding: 3px; margin-bottom: 6px; }
+      .segmented button {
+        flex: 1; background: transparent; color: #b7a68c; border: none;
+        border-radius: 8px; padding: 4px 0; font-size: 11px; font-weight: 700; cursor: pointer;
+      }
+      .segmented button.active { background: #ff5a26; color: #fff; font-weight: 800; }
+      .quality {
+        display: inline-block; padding: 1px 8px; border-radius: 8px;
+        font-size: 9px; font-weight: 800; text-transform: uppercase;
+      }
+      .q-best { background: #2f9e63; color: #fff; }
+      .q-good { background: #7fa650; color: #fff; }
+      .q-inaccuracy { background: #e3aa1e; color: #2a1e00; }
+      .q-mistake { background: #e07a2f; color: #fff; }
+      .q-blunder { background: #d94a4a; color: #fff; }
+      .q-brilliant { background: #3aa7c9; color: #fff; }
+      .q-unknown { background: #5a4f47; color: #fff; }
+      .footer {
+        display: flex; gap: 10px; align-items: center;
+        color: #6d5c46; font-size: 10px; font-weight: 700;
+      }
+      .footer .count { margin-left: auto; }
+      .small { color: #b7a68c; font-size: 10px; }
+      .minimized .body { display: none; }
+      .minimized { width: 200px; }
+    `;
+
+    const panel = document.createElement('div');
+    panel.className = 'panel';
+    panel.innerHTML = `
+      <div class="header" id="dragHandle">
+        <div class="titles">
+          <div class="title">Live Moves + Analysis</div>
+          <div class="subtitle">AUTO ANALYSIS · DRAG TO MOVE</div>
+        </div>
+        <span class="live-pill" id="livePill"><span class="dot">●</span> LIVE · AUTO</span>
+        <button class="icon-btn" id="minBtn" title="Minimize">–</button>
+        <button class="icon-btn" id="closeBtn" title="Hide">×</button>
+      </div>
+      <div class="body">
+        <div class="status" id="status">Waiting for moves...</div>
+        <div class="card">
+          <div class="card-head"><span class="num">01</span> EVALUATION</div>
+          <div class="analysis" id="analysisBox">
+            <div class="eval-row"><span class="eval-num">--</span>
+            <span class="eval-text">Analyze button e click korun.</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><span class="num">02</span> MOVES</div>
+          <div class="moves" id="movesWrap"><div class="empty">No moves yet</div></div>
+        </div>
+        <div class="row">
+          <button class="action accent" id="analyzeBtn">Analyze</button>
+          <button class="action" id="copyBtn">Copy Moves</button>
+          <button class="action" id="copyFenBtn">Copy FEN</button>
+        </div>
+        <div class="segmented" id="sideSegmented">
+          <button data-side="auto" class="active">Auto</button>
+          <button data-side="w">White</button>
+          <button data-side="b">Black</button>
+        </div>
+        <select id="sideSel" style="display:none">
+          <option value="auto">Auto (turn)</option>
+          <option value="w">White</option>
+          <option value="b">Black</option>
+        </select>
+        <div class="footer">
+          <span id="engineStatus">Engine: not started</span>
+          <span id="pythonStatus">Python: not connected</span>
+          <span class="count" id="count">0 moves</span>
+        </div>
+      </div>
+    `;
+
+    host.shadowRoot.appendChild(style);
+    host.shadowRoot.appendChild(panel);
+    document.documentElement.appendChild(host);
+
+    // Dragging
+    const handle = panel.querySelector('#dragHandle');
+    let dragging = false;
+    let startX = 0, startY = 0, startLeft = 0, startTop = 0;
+    handle.addEventListener('mousedown', (e) => {
+      if (e.target.closest('button')) return;
+      dragging = true;
+      const rect = panel.getBoundingClientRect();
+      startX = e.clientX; startY = e.clientY; startLeft = rect.left; startTop = rect.top;
+      panel.style.right = 'auto';
+      panel.style.left = startLeft + 'px';
+      panel.style.top = startTop + 'px';
+      e.preventDefault();
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      const newLeft = Math.max(0, Math.min(window.innerWidth - 60, startLeft + dx));
+      const newTop = Math.max(0, Math.min(window.innerHeight - 40, startTop + dy));
+      panel.style.left = newLeft + 'px';
+      panel.style.top = newTop + 'px';
+    });
+    window.addEventListener('mouseup', () => { dragging = false; });
+
+    panel.querySelector('#closeBtn').addEventListener('click', () => {
+      panel.style.display = 'none';
+      STATE.visible = false;
+      showReopenButton();
+    });
+    panel.querySelector('#minBtn').addEventListener('click', () => {
+      STATE.minimized = !STATE.minimized;
+      panel.classList.toggle('minimized', STATE.minimized);
+      panel.querySelector('#minBtn').textContent = STATE.minimized ? '+' : '–';
+    });
+
+    panel.querySelectorAll('#sideSegmented button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        panel.querySelectorAll('#sideSegmented button').forEach(
+          (b) => b.classList.toggle('active', b === btn));
+        const sel = panel.querySelector('#sideSel');
+        if (sel) sel.value = btn.dataset.side;
+        analyzeCurrentPosition(true).catch(() => {});
+      });
+    });
+    panel.querySelector('#copyBtn').addEventListener('click', () => copyMoves());
+    panel.querySelector('#copyFenBtn').addEventListener('click', () => copyFen());
+    panel.querySelector('#analyzeBtn').addEventListener('click', () => analyzeCurrentPosition(true));
+
+    return host;
+  }
+
+  function showReopenButton() {
+    let btn = document.getElementById('chess-move-overlay-reopen');
+    if (btn) { btn.style.display = 'block'; return; }
+    btn = document.createElement('button');
+    btn.id = 'chess-move-overlay-reopen';
+    btn.textContent = 'Moves';
+    Object.assign(btn.style, {
+      position: 'fixed', right: '16px', bottom: '16px', zIndex: '2147483647',
+      background: '#ff5a26', color: '#fff', border: 'none', borderRadius: '10px',
+      padding: '8px 12px', fontSize: '12px', fontWeight: '700', cursor: 'pointer',
+      boxShadow: '0 4px 12px rgba(0,0,0,0.3)'
+    });
+    btn.addEventListener('click', () => {
+      const host = document.getElementById('chess-move-overlay-host');
+      if (host && host.shadowRoot) {
+        const panel = host.shadowRoot.querySelector('.panel');
+        if (panel) panel.style.display = 'block';
+      }
+      STATE.visible = true;
+      btn.style.display = 'none';
+    });
+    document.documentElement.appendChild(btn);
+  }
+
+  function getUI() {
+    const host = document.getElementById('chess-move-overlay-host');
+    return host && host.shadowRoot ? host.shadowRoot : null;
+  }
+
+  async function copyMoves() {
+    const moves = readMoves();
+    const rows = formatMoveRows(moves);
+    const text = rows.map(r => `${r.moveNo}. ${r.white}${r.black ? ' ' + r.black : ''}`).join('\n').trim();
+    await copyText(text || '(no moves)');
+    flashEngineStatus('Moves copied');
+  }
+
+  async function copyFen() {
+    const fen = buildFen();
+    await copyText(fen || '(no FEN)');
+    flashEngineStatus('FEN copied');
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+  }
+
+  function flashEngineStatus(msg) {
+    const ui = getUI();
+    if (!ui) return;
+    const el = ui.getElementById('engineStatus');
+    if (el) {
+      el.textContent = msg;
+      setTimeout(() => { if (el.textContent === msg) el.textContent = STATE.engineReady ? 'Engine: ready' : 'Engine: not started'; }, 1500);
+    }
+  }
+
+  function setPythonStatus(msg, ok = null) {
+    const ui = getUI();
+    if (!ui) return;
+    const el = ui.getElementById('pythonStatus');
+    if (!el) return;
+    el.textContent = msg;
+    if (ok === true) el.style.color = '#2f9e63';
+    else if (ok === false) el.style.color = '#d94a4a';
+    else el.style.color = '#6d5c46';
+  }
+
+  // --- Engine (Stockfish) ---
+  function bindEngineWorker(worker) {
+    STATE.engine = worker;
+    STATE.engineReady = false;
+    STATE.engineLoading = false;
+    worker.onmessage = (e) => handleEngineMessage(String((e && e.data) || ''));
+    worker.onerror = (e) => {
+      setEngineStatus('Engine error: ' + (e && e.message ? e.message : 'failed to load'));
+      STATE.engineBusy = false;
+    };
+    try { worker.postMessage('uci'); } catch (e) { setEngineStatus('Engine init failed: ' + (e && e.message || e)); }
+    setEngineStatus('Engine: loading...');
+  }
+
+  function ensureEngine() {
+    if (STATE.engine) return STATE.engine;
+    if (STATE.engineLoading) return null;
+    STATE.engineLoading = true;
+    const url = chrome.runtime.getURL('stockfish.js');
+    try {
+      const worker = new Worker(url);
+      bindEngineWorker(worker);
+      STATE.engineLoading = false;
+      return worker;
+    } catch (e) {
+      // Blob fallback for cross-origin worker restrictions
+      setEngineStatus('Engine: loading (fallback)...');
+      fetch(url)
+        .then((r) => r.text())
+        .then((code) => {
+          const blob = new Blob([code], { type: 'application/javascript' });
+          const blobUrl = URL.createObjectURL(blob);
+          const worker = new Worker(blobUrl);
+          bindEngineWorker(worker);
+          STATE.engineLoading = false;
+        })
+        .catch((err) => {
+          STATE.engineLoading = false;
+          setEngineStatus('Engine load failed: ' + ((err && err.message) || err));
+        });
+      return null;
+    }
+  }
+
+  function setEngineStatus(msg) {
+    const ui = getUI();
+    if (!ui) return;
+    const el = ui.getElementById('engineStatus');
+    if (el) el.textContent = msg;
+  }
+
+  function handleEngineMessage(line) {
+    if (!line) return;
+    if (line.includes('uciok')) {
+      STATE.engineReady = true;
+      setEngineStatus('Engine: ready');
+      if (STATE.pendingAnalyze) {
+        const next = STATE.pendingAnalyze;
+        STATE.pendingAnalyze = null;
+        startEngineJob(next);
+      } else {
+        // trigger an initial analysis if we have a position
+        analyzeCurrentPosition(false).catch(() => {});
+      }
+      return;
+    }
+    if (line.startsWith('info ')) {
+      const info = STATE._currentInfo || {};
+      const scoreMate = line.match(/score mate (-?\d+)/);
+      const scoreCp = line.match(/score cp (-?\d+)/);
+      if (scoreMate) { info.mate = parseInt(scoreMate[1], 10); info.cp = null; }
+      if (scoreCp) { info.cp = parseInt(scoreCp[1], 10); info.mate = null; }
+      const pv = line.match(/ pv (.+)$/);
+      if (pv) {
+        info.pv = pv[1].trim().split(/\s+/);
+      }
+      STATE._currentInfo = info;
+      return;
+    }
+    if (line.startsWith('bestmove ')) {
+      const m = line.match(/^bestmove\s+(\S+)/);
+      const best = m ? m[1] : null;
+      const info = STATE._currentInfo || {};
+      STATE._currentInfo = null;
+      STATE.engineBusy = false;
+      const resolve = STATE._currentResolve;
+      STATE._currentResolve = null;
+      STATE._currentReject = null;
+      if (resolve) resolve({ bestmove: best, info });
+      if (STATE.pendingAnalyze) {
+        const next = STATE.pendingAnalyze;
+        STATE.pendingAnalyze = null;
+        startEngineJob(next);
+      }
+    }
+  }
+
+  function runEngineAnalysis(fen, depth, resolve, reject) {
+    const engine = ensureEngine();
+    if (!engine) { reject(new Error('Engine not available')); return; }
+    const job = { fen, depth, resolve, reject };
+    if (!STATE.engineReady) {
+      STATE.pendingAnalyze = job;
+      return;
+    }
+    if (STATE.engineBusy) {
+      // replace pending job; resolve previous pending as superseded
+      if (STATE.pendingAnalyze && STATE.pendingAnalyze.resolve) {
+        STATE.pendingAnalyze.resolve({ bestmove: null, info: {}, superseded: true });
+      }
+      STATE.pendingAnalyze = job;
+      try { engine.postMessage('stop'); } catch {}
+      return;
+    }
+    startEngineJob(job);
+  }
+
+  function startEngineJob(job) {
+    const engine = STATE.engine;
+    if (!engine) { job.reject(new Error('Engine not available')); return; }
+    STATE.engineBusy = true;
+    STATE._currentInfo = {};
+    STATE._currentResolve = job.resolve;
+    STATE._currentReject = job.reject;
+    try {
+      engine.postMessage('ucinewgame');
+      engine.postMessage('position fen ' + job.fen);
+      engine.postMessage('go depth ' + job.depth);
+      setEngineStatus('Engine: analyzing...');
+    } catch (e) {
+      STATE.engineBusy = false;
+      job.reject(e);
+    }
+  }
+
+  function analyzeFen(fen, depth = 12) {
+    const cacheKey = `${depth}|${fen}`;
+    const cached = STATE.analysisCache.get(cacheKey);
+    if (cached) return Promise.resolve(cached);
+    return new Promise((resolve, reject) => {
+      runEngineAnalysis(fen, depth, (result) => {
+        if (STATE.analysisCache.size > 120) STATE.analysisCache.clear();
+        STATE.analysisCache.set(cacheKey, result);
+        resolve(result);
+      }, reject);
+      // timeout
+      setTimeout(() => {
+        if (STATE._currentResolve === resolve) {
+          try { STATE.engine && STATE.engine.postMessage('stop'); } catch {}
+        }
+      }, 7000);
+    });
+  }
+
+  function scoreToWhiteCp(score, turn) {
+    if (!score) return 0;
+    let cp = 0;
+    if (typeof score.mate === 'number') {
+      cp = score.mate > 0 ? 100000 - score.mate * 100 : -100000 - score.mate * 100;
+    } else if (typeof score.cp === 'number') {
+      cp = score.cp;
+    }
+    // engine score is from side-to-move perspective
+    return turn === 'w' ? cp : -cp;
+  }
+
+  function formatScore(score, turn) {
+    if (!score) return '0.00';
+    if (typeof score.mate === 'number') return `M${score.mate}`;
+    const cp = typeof score.cp === 'number' ? score.cp : 0;
+    const pawns = (cp / 100).toFixed(2);
+    return (cp > 0 ? '+' : '') + pawns;
+  }
+
+  function uciToSanLike(uci) {
+    if (!uci || uci === '(none)') return '-';
+    // Basic UCI to readable square format (e2e4 -> e2-e4). Full SAN needs legal move gen.
+    const m = uci.match(/^([a-h][1-8])([a-h][1-8])([qrbn])?$/);
+    if (!m) return uci;
+    return `${m[1]}-${m[2]}${m[3] ? '=' + m[3].toUpperCase() : ''}`;
+  }
+
+  function classifyMove(prevEvalWhiteCp, currEvalWhiteCp, movedByWhite) {
+    // loss from mover's perspective
+    const loss = movedByWhite ? (prevEvalWhiteCp - currEvalWhiteCp) : (currEvalWhiteCp - prevEvalWhiteCp);
+    const lossCp = Math.max(0, loss);
+    if (lossCp <= 20) return { label: 'Best', cls: 'q-best' };
+    if (lossCp <= 60) return { label: 'Good', cls: 'q-good' };
+    if (lossCp <= 120) return { label: 'Inaccuracy', cls: 'q-inaccuracy' };
+    if (lossCp <= 250) return { label: 'Mistake', cls: 'q-mistake' };
+    return { label: 'Blunder', cls: 'q-blunder' };
+  }
+
+  async function analyzeCurrentPosition(manual = false) {
+    const ui = getUI();
+    if (!ui) return;
+    // Game finished: show the result instead of analyzing.
+    const gameResult = detectGameResult();
+    if (gameResult) {
+      const box = ui.getElementById('analysisBox');
+      if (box) box.innerHTML = gameOverBannerHtml(gameResult);
+      const pill = ui.getElementById('livePill');
+      if (pill) {
+        pill.classList.add('over');
+        pill.innerHTML = '<span class="dot">●</span> GAME OVER';
+      }
+      return;
+    }
+    // Fast game: never queue a search per move. If one is running,
+    // remember that a newer position arrived and analyze only that
+    // latest position when the current search finishes.
+    if (!manual && STATE.autoAnalyzeRunning) {
+      STATE.autoAnalyzePending = true;
+      // Stop the stale search now instead of waiting for it to finish.
+      try { STATE.engine && STATE.engine.postMessage('stop'); } catch {}
+      return;
+    }
+    if (!manual) STATE.autoAnalyzeRunning = true;
+    try {
+      await analyzeCurrentPositionInner(manual);
+    } finally {
+      if (!manual) {
+        STATE.autoAnalyzeRunning = false;
+        if (STATE.autoAnalyzePending) {
+          STATE.autoAnalyzePending = false;
+          analyzeCurrentPosition(false).catch(() => {});
+        }
+      }
+    }
+  }
+
+  // GET from Python via the background worker first (extension origin,
+  // avoids page Private-Network-Access/CORS blocks, same as PUSH_STATE),
+  // with a direct fetch as fallback for older background.js versions.
+  async function fetchPythonJson(path) {
+    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+      try {
+        const resp = await new Promise((resolve) => {
+          let settled = false;
+          const timer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            resolve(null);
+          }, 1200);
+          try {
+            chrome.runtime.sendMessage({ type: 'GET_PYTHON', path }, (r) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              const err = chrome.runtime && chrome.runtime.lastError
+                ? chrome.runtime.lastError.message : '';
+              resolve(err ? null : (r || null));
+            });
+          } catch { clearTimeout(timer); resolve(null); }
+        });
+        if (resp && resp.ok && resp.data) return resp.data;
+      } catch {}
+    }
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 700);
+      const res = await fetch('http://127.0.0.1:8765' + path,
+        { method: 'GET', signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok) return null;
+      return await res.json();
+    } catch { return null; }
+  }
+
+  let pythonFenCache = { fen: '', ply: -1, at: 0 };
+  async function fetchPythonFen(expectedPly) {
+    // Only reuse a cached FEN for the exact same ply: in a fast game a
+    // 1.5s-old cache is already the previous position.
+    if (pythonFenCache.fen && pythonFenCache.ply === expectedPly
+        && Date.now() - pythonFenCache.at < 1500) {
+      return pythonFenCache.fen;
+    }
+    // The move that triggered this analysis is pushed to Python
+    // asynchronously, so Python may still hold the previous ply for a
+    // moment. Never analyze that stale position: wait briefly for the
+    // push to land, then give up rather than show the wrong best move.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const data = await fetchPythonJson('/api/fen');
+      if (data && data.ok && data.fen) {
+        const ply = typeof data.ply === 'number' ? data.ply : -1;
+        if (!expectedPly || ply === expectedPly) {
+          pythonFenCache = { fen: data.fen, ply, at: Date.now() };
+          return data.fen;
+        }
+        if (ply > expectedPly) return '';
+      } else if (attempt > 0) {
+        return '';
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    return '';
+  }
+
+  async function fetchPythonAnalysis() {
+    const data = await fetchPythonJson('/api/analysis');
+    return data && data.ok ? data : null;
+  }
+
+  async function analyzeCurrentPositionInner(manual = false) {
+    const ui = getUI();
+    if (!ui) return;
+    const analysisBox = ui.getElementById('analysisBox');
+    const sideSel = ui.getElementById('sideSel');
+    let fen = buildFen();
+    if (!fen) fen = await fetchPythonFen(readMoves().length);
+    ensureEngine();
+    if (!fen) {
+      analysisBox.innerHTML = '<div class="eval-row"><span class="eval-num">--</span>' +
+        '<span class="eval-text">Board/FEN pawa jacche na.</span></div>';
+      if (manual) setEngineStatus(STATE.engineReady ? 'Engine: ready (no FEN)' : 'Engine: loading/no FEN');
+      return;
+    }
+
+    // Determine which side to suggest for
+    const turn = fen.split(' ')[1] === 'b' ? 'b' : 'w';
+    const targetSide = sideSel.value === 'auto' ? turn : sideSel.value;
+    let fenToAnalyze = fen;
+    if (targetSide !== turn) {
+      // note only
+    }
+
+    // Fast path: Python already analyzed this position with the native
+    // Stockfish. Reuse it instead of a second, slower browser search.
+    const movesNow = readMoves();
+    const py = await fetchPythonAnalysis();
+    if (py && py.ply >= movesNow.length && py.bestMove && py.bestMove !== '-') {
+      const whiteCp = typeof py.whiteCp === 'number' ? py.whiteCp : 0;
+      const evalText = whiteCp >= 150 ? 'White is much better'
+        : whiteCp >= 20 ? 'White slightly better'
+        : whiteCp > -20 ? 'Equal position'
+        : whiteCp > -150 ? 'Black slightly better'
+        : 'Black is much better';
+      const lastSan = movesNow.length ? movesNow[movesNow.length - 1].san : '';
+      const movedByWhite = movesNow.length % 2 === 1;
+      const qCls = { Best: 'q-best', Good: 'q-good', Inaccuracy: 'q-inaccuracy',
+        Mistake: 'q-mistake', Blunder: 'q-blunder' }[py.quality] || 'q-unknown';
+      const lastHtml = lastSan
+        ? `<div class="last-row"><span class="last-move">Last move: ` +
+          `${pieceIconSan(lastSan, movedByWhite)} ${escapeHtml(lastSan)}</span>` +
+          `<span class="quality ${qCls}">${escapeHtml(py.quality || 'Unknown')}</span></div>`
+        : '';
+      analysisBox.innerHTML =
+        `<div class="eval-row"><span class="eval-num">${escapeHtml(py.evalText || '--')}</span>` +
+        `<span class="eval-text">${evalText}</span></div>` +
+        evalBarHtml(whiteCp) +
+        `<div class="best-label">BEST MOVE · ${py.turn === 'B' ? 'BLACK' : 'WHITE'} TURN</div>` +
+        `<div class="best-row"><span class="best-icon">${pieceIconSan(py.bestMove, py.turn !== 'B')}</span>` +
+        `<span class="best-move">${escapeHtml(py.bestMove)}</span></div>` +
+        lastHtml;
+      setEngineStatus('Engine: Python (fast)');
+      return;
+    }
+
+    if (!STATE.engineReady && !manual) return;
+    analysisBox.innerHTML = '<div class="eval-row"><span class="eval-num">…</span>' +
+      '<span class="eval-text">Analyzing (Stockfish)…</span></div>' + evalBarHtml(0);
+
+    try {
+      const result = await analyzeFen(fenToAnalyze, manual ? 12 : 10);
+      STATE.lastAnalysis = result;
+      const best = uciToSanLike(result.bestmove);
+      const turnName = turn === 'w' ? 'White' : 'Black';
+      const targetName = targetSide === 'w' ? 'White' : 'Black';
+      // Eval always from White's perspective, same as the Python UI.
+      const whiteCp = scoreToWhiteCp(result.info, turn);
+      let scoreText;
+      if (result.info && typeof result.info.mate === 'number') {
+        const whiteMate = turn === 'w' ? result.info.mate : -result.info.mate;
+        scoreText = whiteMate > 0 ? `M${whiteMate}` : `-M${Math.abs(whiteMate)}`;
+      } else {
+        const pawns = (whiteCp / 100).toFixed(2);
+        scoreText = (whiteCp > 0 ? '+' : '') + pawns;
+      }
+      const evalText = whiteCp >= 150 ? 'White is much better'
+        : whiteCp >= 20 ? 'White slightly better'
+        : whiteCp > -20 ? 'Equal position'
+        : whiteCp > -150 ? 'Black slightly better'
+        : 'Black is much better';
+
+      let note = '';
+      if (targetSide !== turn) {
+        note = `<div class="best-note">Ekhono ${turnName}-er move; ${targetName}-er best move porer position-e dekhabe.</div>`;
+      }
+
+      // last move quality (if we have previous fen)
+      let qualityHtml = '';
+      const moves = readMoves();
+      const ply = moves.length;
+      if (ply >= 1 && STATE.fenByPly[ply - 1]) {
+        try {
+          const prevFen = STATE.fenByPly[ply - 1];
+          const prevTurn = prevFen.split(' ')[1] === 'b' ? 'b' : 'w';
+          const prevResult = await analyzeFen(prevFen, manual ? 12 : 10);
+          const prevWhiteCp = scoreToWhiteCp(prevResult.info, prevTurn);
+          const currWhiteCp = scoreToWhiteCp(result.info, turn);
+          const movedByWhite = (ply % 2 === 1); // last ply was white if odd
+          const q = classifyMove(prevWhiteCp, currWhiteCp, movedByWhite);
+          STATE.lastQuality = q;
+          const lastSan = moves[ply - 1] ? moves[ply - 1].san : '';
+          qualityHtml = `<div class="last-row"><span class="last-move">Last move: ` +
+            `${pieceIconSan(lastSan, movedByWhite)} ${escapeHtml(lastSan)}</span>` +
+            `<span class="quality ${q.cls}">${q.label}</span></div>`;
+        } catch {
+          // ignore
+        }
+      } else if (ply >= 1) {
+        const lastSan = moves[ply - 1] ? moves[ply - 1].san : '';
+        qualityHtml = `<div class="last-row"><span class="last-move">Last move: ` +
+          `${pieceIconSan(lastSan, ply % 2 === 1)} ${escapeHtml(lastSan)}</span>` +
+          `<span class="quality q-unknown">Unknown</span></div>`;
+      }
+
+      analysisBox.innerHTML =
+        `<div class="eval-row"><span class="eval-num">${escapeHtml(scoreText)}</span>` +
+        `<span class="eval-text">${evalText}</span></div>` +
+        evalBarHtml(whiteCp) +
+        `<div class="best-label">BEST MOVE · ${turnName.toUpperCase()} TURN</div>` +
+        `<div class="best-row"><span class="best-icon">${pieceIconUci(result.bestmove, fen)}</span>` +
+        `<span class="best-move">${escapeHtml(best)}</span></div>` +
+        qualityHtml + note;
+      setEngineStatus('Engine: ready');
+    } catch (e) {
+      analysisBox.innerHTML = '<div class="eval-row"><span class="eval-num">--</span>' +
+        `<span class="eval-text">Analysis failed: ${escapeHtml(String(e && e.message || e))}</span></div>`;
+      setEngineStatus('Engine: error');
+    }
+  }
+
+  function snapshotFen() {
+    const moves = readMoves();
+    const ply = moves.length;
+    const fen = buildFen();
+    if (fen) {
+      STATE.fenByPly[ply] = fen;
+      // keep memory small
+      const keys = Object.keys(STATE.fenByPly).map(Number).sort((a,b)=>a-b);
+      while (keys.length > 200) {
+        const k = keys.shift();
+        delete STATE.fenByPly[k];
+      }
+      STATE.lastFen = fen;
+      STATE.lastPly = ply;
+    }
+    // Push whenever we have moves or a FEN. This ensures Python gets move updates
+    // even when board FEN capture is unavailable.
+    if (moves.length > 0 || fen) {
+      pushStateToPython(fen, moves, ply);
+    }
+  }
+
+  async function pushStateToPython(fen, moves, ply) {
+    try {
+      const rows = formatMoveRows(moves);
+      const movesText = rows.map(r => `${r.moveNo}. ${r.white}${r.black ? ' ' + r.black : ''}`).join('\n').trim();
+      const names = getPlayerNames();
+      const gameResult = detectGameResult();
+      STATE.gameResult = gameResult;
+      const payload = {
+        fen: fen || '',
+        movesText,
+        ply,
+        orientation: getOrientation(),
+        whiteName: names.whiteName,
+        blackName: names.blackName,
+        gameResult,
+        source: location.href,
+        ts: Date.now(),
+      };
+      const key = `${fen || ''}|${ply}|${movesText}|${gameResult}`;
+      const now = Date.now();
+      // Skip only when already connected and exact same state was sent recently.
+      if (STATE._lastPushKey === key && STATE.pythonConnected && (now - (STATE._lastPushAt || 0) < 3000)) return;
+      // When disconnected, retry same key at most every 2s.
+      if (STATE._lastPushKey === key && !STATE.pythonConnected && (now - (STATE._lastPushAt || 0) < 2000)) return;
+      STATE._lastPushKey = key;
+      STATE._lastPushAt = now;
+
+      let result = null;
+      // Prefer background service worker (extension origin, avoids page PNA/CORS issues).
+      if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+        try {
+          result = await new Promise((resolve) => {
+            let settled = false;
+            const timer = setTimeout(() => {
+              if (settled) return;
+              settled = true;
+              resolve({ ok: false, error: 'background timeout' });
+            }, 3000);
+            try {
+              chrome.runtime.sendMessage({ type: 'PUSH_STATE', payload }, (resp) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                const err = chrome.runtime && chrome.runtime.lastError ? chrome.runtime.lastError.message : '';
+                if (err) resolve({ ok: false, error: err });
+                else resolve(resp || { ok: false, error: 'empty response' });
+              });
+            } catch (e) {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              resolve({ ok: false, error: String((e && e.message) || e) });
+            }
+          });
+        } catch (e) {
+          result = { ok: false, error: String((e && e.message) || e) };
+        }
+      }
+
+      // Fallback: direct fetch from content script (works when PNA/CORS allows it).
+      if (!result || !result.ok) {
+        try {
+          const res = await fetch('http://127.0.0.1:8765/api/state', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            mode: 'cors',
+          });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          result = { ok: true, status: res.status };
+        } catch (e) {
+          if (!result) result = { ok: false, error: String((e && e.message) || e) };
+          else result = { ok: false, error: (result.error ? result.error + ' | fetch: ' : '') + String((e && e.message) || e) };
+        }
+      }
+
+      if (!result || !result.ok) throw new Error((result && result.error) || 'push failed');
+      STATE.pythonConnected = true;
+      STATE.pythonLastError = '';
+      STATE.pythonLastPushAt = Date.now();
+      setPythonStatus('Python: connected', true);
+    } catch (e) {
+      STATE.pythonConnected = false;
+      STATE.pythonLastError = String((e && e.message) || e);
+      const msg = STATE.pythonLastError.slice(0, 80);
+      setPythonStatus(`Python: not connected (${msg})`, false);
+      // Python app may not be running or Chrome blocked the request; retry next tick.
+    }
+  }
+
+  function render() {
+    const host = ensureUI();
+    const root = host.shadowRoot;
+    if (!root) return;
+    const panel = root.querySelector('.panel');
+    if (!panel || !STATE.visible) return;
+
+    const moves = readMoves();
+    const names = getPlayerNames();
+    const key = moves.map(m => m.san).join('|');
+    const statusEl = root.getElementById('status');
+    const wrap = root.getElementById('movesWrap');
+    const countEl = root.getElementById('count');
+
+    statusEl.textContent = lastMoveInfo(moves, names);
+    countEl.textContent = `${moves.length} move${moves.length === 1 ? '' : 's'}`;
+    const pill = root.getElementById('livePill');
+    if (pill && !pill.classList.contains('over')) {
+      pill.innerHTML = `<span class="dot">●</span> LIVE · AUTO · Ply ${moves.length}`;
+    }
+
+    const changed = key !== STATE.lastMovesKey;
+    if (changed) {
+      STATE.lastMovesKey = key;
+      if (moves.length === 0) {
+        wrap.innerHTML = '<div class="empty">No moves yet</div>';
+      } else {
+        const rows = formatMoveRows(moves);
+        const lastPly = moves[moves.length - 1].ply;
+        let html = '<table><thead><tr><th>#</th><th>WHITE</th><th>BLACK</th></tr></thead><tbody>';
+        for (const row of rows) {
+          const wClass = row.whitePly === lastPly ? 'ply last' : 'ply';
+          const bClass = row.blackPly === lastPly ? 'ply last' : 'ply';
+          html += `<tr>
+            <td class="num">${row.moveNo}.</td>
+            <td>${row.white ? `<span class="${wClass}">${pieceIconSan(row.white, true)} ${escapeHtml(row.white)}</span>` : ''}</td>
+            <td>${row.black ? `<span class="${bClass}">${pieceIconSan(row.black, false)} ${escapeHtml(row.black)}</span>` : ''}</td>
+          </tr>`;
+        }
+        html += '</tbody></table>';
+        wrap.innerHTML = html;
+        wrap.scrollTop = wrap.scrollHeight;
+      }
+
+      // snapshot FEN for this ply
+      snapshotFen();
+
+      // auto-analyze on new move (lightweight)
+      const ui = getUI();
+      const sideSel = ui && ui.getElementById('sideSel');
+      if (sideSel) {
+        // auto analyze current position
+        analyzeCurrentPosition(false).catch(() => {});
+      }
+    } else {
+      // still keep FEN snapshot fresh
+      snapshotFen();
+    }
+  }
+
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg && msg.type === 'GET_BOARD') {
+      try { sendResponse(readBoard()); } catch (e) { sendResponse({ ok: false, error: String((e && e.message) || e) }); }
+      return true;
+    }
+    if (msg && msg.type === 'PING') {
+      sendResponse({ ok: true });
+      return true;
+    }
+  });
+
+  function start() {
+    ensureUI();
+    render();
+    requestPageFen();
+
+    const obs = new MutationObserver(() => {
+      if (start._raf) cancelAnimationFrame(start._raf);
+      start._raf = requestAnimationFrame(() => {
+        requestPageFen();
+        render();
+      });
+    });
+    obs.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+
+    setInterval(() => { requestPageFen(); render(); }, 1000);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start);
+  } else {
+    start();
+  }
+})();
