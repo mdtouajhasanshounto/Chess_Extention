@@ -6,8 +6,12 @@
     visible: true,
     minimized: false,
     pythonConnected: false,
+    pythonEverConnected: false,
+    pythonReconnecting: false, // was connected, then lost: stale data cleared
     pythonLastError: '',
     pythonLastPushAt: 0,
+    _analysisMismatchAt: 0,
+    _lastForcePushAt: 0,
     lastMovesKey: '',
     lastFen: '',
     lastPly: -1,
@@ -22,6 +26,13 @@
     autoAnalyzeRunning: false,
     autoAnalyzePending: false,
     gameResult: '',
+    learning: { on: false, hintStage: 0, lastPly: -1, data: null,
+      verdictKey: '', arrow: null, listKey: '', renderKey: '',
+      lastAnalysisFetchAt: 0, analysisFetchPly: -1, analysisCache: null,
+      retryTimer: 0, arrowRaf: 0, arrowRectKey: '',
+      pendingSince: 0, pendingForPly: -1, lastWatchdogPushAt: 0,
+      watchdogPushCount: 0, retrying: false },
+    _lastRenderAt: 0, _lastSnapshotAt: 0,
     _lastPushKey: '',
     _lastPushAt: 0,
   };
@@ -604,6 +615,548 @@
       `<button class="review-btn" data-open-review="1">Review + Puzzle ↗</button></div>`;
   }
 
+  // ---------- Learning Mode coach card ----------
+  const QUALITY_META = {
+    Brilliant:  { icon: '💎', color: '#3aa7c9', verdict: 'Brilliant!' },
+    Great:      { icon: '!',  color: '#4a90d9', verdict: 'Great move!' },
+    Best:       { icon: '★',  color: '#7ac74f', verdict: 'Best move!' },
+    Excellent:  { icon: '👍', color: '#8bc34a', verdict: 'Excellent!' },
+    Good:       { icon: '✓',  color: '#7fa650', verdict: 'Good move' },
+    Book:       { icon: '📖', color: '#b08968', verdict: 'Book move' },
+    Inaccuracy: { icon: '?!', color: '#e3aa1e', verdict: 'Inaccuracy' },
+    Mistake:    { icon: '?',  color: '#e07a2f', verdict: 'Mistake!' },
+    Miss:       { icon: '✕',  color: '#e5484d', verdict: 'Miss!' },
+    Blunder:    { icon: '??', color: '#d94a4a', verdict: 'Blunder!' },
+  };
+  const GOOD_QUALITIES = ['Brilliant', 'Great', 'Best', 'Excellent', 'Good', 'Book'];
+
+  function saveLearningPref(on) {
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.set({ chessLearningMode: !!on });
+        return;
+      }
+    } catch {}
+    try { localStorage.setItem('chessLearningMode', on ? '1' : '0'); } catch {}
+  }
+  function loadLearningPref(cb) {
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.get('chessLearningMode', (r) => {
+          cb(!!(r && r.chessLearningMode));
+        });
+        return;
+      }
+    } catch {}
+    try { cb(localStorage.getItem('chessLearningMode') === '1'); } catch { cb(false); }
+  }
+
+  function setLearningMode(on, opts = {}) {
+    STATE.learning.on = !!on;
+    const ui = getUI();
+    if (ui) {
+      const panel = ui.querySelector('.panel');
+      if (panel) panel.classList.toggle('learning', STATE.learning.on);
+      const btn = ui.getElementById('learningBtn');
+      if (btn) btn.classList.toggle('active', STATE.learning.on);
+    }
+    if (!opts.skipSave) saveLearningPref(STATE.learning.on);
+    if (STATE.learning.on) {
+      renderCoach();
+      analyzeCurrentPosition(true).catch(() => {});
+    } else {
+      STATE.learning.hintStage = 0;
+      clearBoardArrow();
+    }
+  }
+
+  function squareCenter(sq, orientation) {
+    const file = sq.charCodeAt(0) - 97;
+    const rank = Number(sq[1]);
+    let x = file, y = 8 - rank;
+    if (orientation === 'black') { x = 7 - x; y = 7 - y; }
+    return [(x + 0.5) * 100, (y + 0.5) * 100];
+  }
+
+  function positionBoardArrow() {
+    const el = document.getElementById('chess-learning-arrow');
+    if (!el || !STATE.learning.arrow) return;
+    const board = findBoard();
+    if (!board) return;
+    const r = board.getBoundingClientRect();
+    const key = [r.left, r.top, r.width, r.height].join('|');
+    if (key === STATE.learning.arrowRectKey) return;
+    STATE.learning.arrowRectKey = key;
+    el.style.left = r.left + 'px';
+    el.style.top = r.top + 'px';
+    el.style.width = r.width + 'px';
+    el.style.height = r.height + 'px';
+  }
+
+  // Arrow repositioning is rAF-throttled: page mutations (clock etc.)
+  // must not churn layout on every tick.
+  function scheduleArrowPosition() {
+    if (!STATE.learning.arrow || STATE.learning.arrowRaf) return;
+    STATE.learning.arrowRaf = requestAnimationFrame(() => {
+      STATE.learning.arrowRaf = 0;
+      positionBoardArrow();
+    });
+  }
+
+  function drawBoardArrow(uci, color = '#7ac74f', dashed = false) {
+    const m = String(uci || '').match(/^([a-h][1-8])([a-h][1-8])/);
+    if (!m) { clearBoardArrow(); return; }
+    STATE.learning.arrow = { uci, color, dashed };
+    let el = document.getElementById('chess-learning-arrow');
+    if (!el) {
+      el = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      el.id = 'chess-learning-arrow';
+      el.setAttribute('viewBox', '0 0 800 800');
+      el.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483646;';
+      document.documentElement.appendChild(el);
+    }
+    el.setAttribute('data-from', m[1]);
+    el.setAttribute('data-to', m[2]);
+    el.setAttribute('data-dashed', dashed ? '1' : '0');
+    const orient = getOrientation();
+    const [x1, y1] = squareCenter(m[1], orient);
+    const [x2, y2] = squareCenter(m[2], orient);
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    const hx = x2 - Math.cos(ang) * 42, hy = y2 - Math.sin(ang) * 42;
+    el.innerHTML =
+      `<defs><marker id="cla-ah" markerWidth="4" markerHeight="4" refX="2" refY="2" orient="auto">` +
+      `<path d="M0,0 L4,2 L0,4 z" fill="${color}"/></marker></defs>` +
+      `<line x1="${x1}" y1="${y1}" x2="${hx}" y2="${hy}" stroke="${color}" ` +
+      `stroke-width="26" stroke-linecap="round" opacity="0.9" ` +
+      `${dashed ? 'stroke-dasharray="42 30"' : ''} marker-end="url(#cla-ah)"/>`;
+    positionBoardArrow();
+  }
+
+  function clearBoardArrow() {
+    STATE.learning.arrow = null;
+    STATE.learning.arrowRectKey = '';
+    const el = document.getElementById('chess-learning-arrow');
+    if (el) el.remove();
+  }
+
+  // Python restarted (off -> on) used to break everything: the overlay
+  // kept showing stale verdicts from the dead process, and the push
+  // dedupe could skip re-sending the current game to the fresh Python,
+  // which then had no state to analyze. On disconnect, drop every
+  // cached verdict/arrow; on reconnect, force a full state re-push.
+  function clearStalePythonData() {
+    STATE.learning.data = null;
+    STATE.learning.analysisCache = null;
+    STATE.learning.analysisFetchPly = -1;
+    STATE.learning.lastAnalysisFetchAt = 0;
+    STATE.learning.renderKey = '';
+    STATE.learning.listKey = '';
+    STATE.learning.verdictKey = '';
+    STATE.learning.pendingSince = 0;
+    STATE.learning.pendingForPly = -1;
+    STATE.learning.lastWatchdogPushAt = 0;
+    STATE.learning.watchdogPushCount = 0;
+    STATE.learning.retrying = false;
+    STATE.learning.hintStage = 0;
+    STATE.lastAnalysis = null;
+    STATE.lastQuality = null;
+    try { pythonFenCache = { fen: '', ply: -1, at: 0 }; } catch {}
+    clearBoardArrow();
+  }
+
+  function markPythonDisconnected(reason) {
+    const wasConnected = STATE.pythonConnected;
+    STATE.pythonConnected = false;
+    if (reason) STATE.pythonLastError = String(reason);
+    if (!STATE.pythonEverConnected) return; // never up yet: plain pending
+    if (!wasConnected && STATE.pythonReconnecting) return; // already handled
+    STATE.pythonReconnecting = true;
+    clearStalePythonData();
+    setPythonStatus('Python reconnect হচ্ছে…', false);
+    if (STATE.learning.on) renderCoach();
+  }
+
+  function forcePushCurrentState(bypassThrottle = false) {
+    const now = Date.now();
+    if (!bypassThrottle && now - STATE._lastForcePushAt < 1500) return;
+    STATE._lastForcePushAt = now;
+    STATE._lastPushKey = '';
+    STATE._lastPushAt = 0;
+    const moves = readMoves();
+    let fen = '';
+    try { fen = buildFen() || STATE.lastFen || ''; } catch { fen = STATE.lastFen || ''; }
+    pushStateToPython(fen, moves, moves.length, { force: true }).catch(() => {});
+  }
+
+  function markPythonConnected() {
+    const reconnected = STATE.pythonReconnecting;
+    STATE.pythonConnected = true;
+    STATE.pythonEverConnected = true;
+    STATE.pythonReconnecting = false;
+    STATE.pythonLastError = '';
+    STATE.pythonLastPushAt = Date.now();
+    setPythonStatus('Python: connected', true);
+    if (reconnected) {
+      // Fresh Python process has no game state: re-push everything
+      // (FEN + moves + orientation + gameResult), bypassing dedupe.
+      STATE._analysisMismatchAt = 0;
+      forcePushCurrentState(true);
+      if (STATE.learning.on) {
+        renderCoach(); // pending হিসাব হচ্ছে until fresh classifiedPly
+        scheduleLearningRetry();
+      }
+    }
+  }
+
+  // Colored paired move list on top of the coach card: user column vs
+  // opponent column, chip color = move quality, so it is obvious at a
+  // glance which mistakes are whose.
+  function renderCoachMoveList(L) {
+    const ui = getUI();
+    if (!ui) return;
+    const listEl = ui.getElementById('coachMoveList');
+    if (!listEl) return;
+    const userWhite = (L.userSide ||
+      (getOrientation() === 'black' ? 'B' : 'W')) !== 'B';
+    let moves = Array.isArray(L.moves)
+      ? L.moves.filter((m) => m && m.san)
+      : [];
+    if (!moves.length) {
+      // Fallback: SAN list from the page, quality unknown (grey dots).
+      moves = readMoves().map((m, i) => ({
+        ply: i + 1, moveNo: Math.floor(i / 2) + 1, san: m.san,
+        side: (i % 2 === 0) === userWhite ? 'user' : 'opponent',
+        quality: '',
+      }));
+    }
+    const key = (userWhite ? 'W' : 'B') + '|' + moves.map((m) =>
+      `${m.ply || ''}:${m.side}:${m.san}:${m.quality || ''}`).join(',');
+    if (key === STATE.learning.listKey) return;
+    STATE.learning.listKey = key;
+    if (!moves.length) {
+      listEl.innerHTML = '<div class="coach-list-empty">চাল শুরু হলেই এখানে রঙিন list আসবে</div>';
+      return;
+    }
+    const latestPly = Math.max(...moves.map((m) => m.ply || 0));
+    const rows = new Map();
+    moves.forEach((m, i) => {
+      const moveNo = m.moveNo || Math.floor(i / 2) + 1;
+      if (!rows.has(moveNo)) rows.set(moveNo, {});
+      rows.get(moveNo)[m.side === 'opponent' ? 'opponent' : 'user'] = m;
+    });
+    const chip = (m, side) => {
+      if (!m) return '<span class="coach-chip empty"></span>';
+      const q = QUALITY_META[m.quality] ? m.quality : 'Unknown';
+      const moverWhite = side === 'user' ? userWhite : !userWhite;
+      const latest = (m.ply || 0) === latestPly && latestPly > 0;
+      const qMark = q === 'Unknown' ? '…' : QUALITY_META[q].icon;
+      return `<span class="coach-chip chip-${side} q-${q.toLowerCase()}` +
+        `${latest ? ' latest' : ''}" title="${escapeHtml(q === 'Unknown' ? 'হিসাব হচ্ছে' : q)}">` +
+        `<span class="chip-dot"></span>` +
+        `${pieceIconSan(m.san, moverWhite)} ${escapeHtml(m.san)}` +
+        `<span class="chip-q">${qMark}</span></span>`;
+    };
+    listEl.innerHTML = [...rows.keys()].sort((a, b) => a - b).map((n) => {
+      const r = rows.get(n);
+      return `<div class="coach-list-row"><span class="coach-list-no">${n}.</span>` +
+        chip(r.user, 'user') + chip(r.opponent, 'opponent') + '</div>';
+    }).join('');
+    listEl.scrollTop = listEl.scrollHeight;
+  }
+
+  // A quality is only trusted when Python actually classified that
+  // exact ply. Pending/stale data must never read as Blunder/সুযোগ.
+  function learningClassifiedPly(L, data) {
+    if (typeof L.classifiedPly === 'number') return L.classifiedPly;
+    if (Array.isArray(L.moves)) {
+      let best = 0;
+      for (const m of L.moves) {
+        if (m && QUALITY_META[m.quality] && (m.ply || 0) > best) best = m.ply || 0;
+      }
+      if (best) return best;
+    }
+    const last = L.lastMove || L.lastUserMove;
+    if (last && QUALITY_META[last.quality]
+        && typeof L.ply === 'number') return L.ply;
+    return 0;
+  }
+
+  function renderCoach() {
+    if (!STATE.learning.on) return;
+    const ui = getUI();
+    if (!ui) return;
+    // Game over always wins over stale move feedback.
+    const gameResult = STATE.gameResult || detectGameResult();
+    if (gameResult) {
+      if (STATE.learning.renderKey !== 'gameover|' + gameResult) {
+        STATE.learning.renderKey = 'gameover|' + gameResult;
+        renderCoachGameOver(gameResult);
+      }
+      return;
+    }
+    // Python lost/restarting: never show the dead process's verdict.
+    if (STATE.pythonReconnecting) {
+      if (STATE.learning.renderKey !== 'reconnecting') {
+        STATE.learning.renderKey = 'reconnecting';
+        const set0 = (id, txt) => { const el = ui.getElementById(id); if (el) el.textContent = txt; };
+        const badge0 = ui.getElementById('coachBadge');
+        const side0 = ui.getElementById('coachSideLabel');
+        const main0 = ui.getElementById('coachMain');
+        const verdict0 = ui.getElementById('coachVerdict');
+        const better0 = ui.getElementById('coachBetter');
+        if (side0) { side0.textContent = '🔄 Python reconnect'; side0.className = 'coach-side-label side-opp'; }
+        if (main0) main0.className = 'side-opp';
+        if (badge0) { badge0.textContent = '🔄'; badge0.style.background = '#5a4f47'; }
+        if (verdict0) { verdict0.textContent = 'Python reconnect হচ্ছে…'; verdict0.style.color = '#b7a68c'; }
+        set0('coachMove', 'Python আবার চালু হলেই হিসাব ফিরবে');
+        set0('coachWhy', 'আগের হিসাব মুছে ফেলা হয়েছে — পুরোনো রায় দেখানো হবে না।');
+        if (better0) better0.style.display = 'none';
+        clearBoardArrow();
+      }
+      return;
+    }
+    const data = STATE.learning.data || {};
+    const L = data.learning || {};
+    const pageMoves = readMoves();
+    const ply = pageMoves.length;
+    const pageLast = ply ? pageMoves[ply - 1] : null;
+    // New ply: hint resets, old arrow goes away (redrawn below if needed).
+    if (ply !== STATE.learning.lastPly) {
+      STATE.learning.lastPly = ply;
+      STATE.learning.hintStage = 0;
+      const hintEl = ui.getElementById('coachHint');
+      if (hintEl) hintEl.style.display = 'none';
+      clearBoardArrow();
+    }
+    // Backend sends learning.lastMove (user or opponent); older builds
+    // only lastUserMove. No browser-engine quality fallback: that path
+    // mislabelled mate swings as Blunder for both sides.
+    let last = L.lastMove || L.lastUserMove || null;
+    const userWhite = (L.userSide ||
+      (getOrientation() === 'black' ? 'B' : 'W')) !== 'B';
+    const lastIsWhite = ply % 2 === 1;
+    // Side from ply parity, never from a possibly stale lastMove:
+    // a lagging learning block still describes the previous move.
+    const isOpponent = ply > 0 && lastIsWhite !== userWhite;
+    const classifiedPly = learningClassifiedPly(L, data);
+    let confirmed = !!(last && last.san && pageLast
+      && last.san === pageLast.san
+      && QUALITY_META[last.quality]
+      && classifiedPly >= ply
+      && (typeof L.ply !== 'number' || L.ply >= ply)
+      // Restarted Python / previous game: ply mismatch = pending,
+      // never a verdict (and never Blunder).
+      && (typeof data.ply !== 'number' || data.ply === ply));
+    // Fallback: current-position analysis often lands before the
+    // learning classification. Its top-level quality is Python's
+    // confirmed quality for the last move at exactly data.ply, so an
+    // exact ply match (page SAN at that ply) is safe to show while
+    // the richer learning block catches up.
+    if (!confirmed && ply > 0 && pageLast
+        && data.ply === ply && QUALITY_META[data.quality]) {
+      last = { san: pageLast.san, quality: data.quality,
+        side: isOpponent ? 'opponent' : 'user',
+        explanation: '', bestMove: '', bestUci: '', fallback: true };
+      confirmed = true;
+    }
+    const pending = ply > 0 && !confirmed;
+    // Classification (list colours/streak) may still lag behind a
+    // fallback verdict: keep polling + watchdog until it catches up.
+    const classificationPending = ply > 0 && classifiedPly < ply;
+    if (classificationPending) {
+      if (STATE.learning.pendingForPly !== ply) {
+        STATE.learning.pendingForPly = ply;
+        STATE.learning.pendingSince = Date.now();
+        STATE.learning.lastWatchdogPushAt = 0;
+        STATE.learning.watchdogPushCount = 0;
+        STATE.learning.retrying = false;
+      }
+      scheduleLearningRetry();
+    } else if (STATE.learning.pendingForPly !== -1) {
+      STATE.learning.pendingForPly = -1;
+      STATE.learning.pendingSince = 0;
+      STATE.learning.retrying = false;
+    }
+
+    // Skip re-render when nothing visible changed.
+    const movesSig = Array.isArray(L.moves)
+      ? L.moves.map((m) => `${m.ply}:${m.quality || ''}`).join(',')
+      : '';
+    const renderKey = [ply, L.streak, L.mistakes, L.opponentMistakes,
+      last && last.san, last && last.quality, last && last.side,
+      confirmed ? 'ok' : 'pending', STATE.learning.hintStage,
+      STATE.learning.retrying ? 'retrying' : '',
+      last && last.fallback ? 'fallback' : '', movesSig].join('|');
+    if (renderKey === STATE.learning.renderKey) return;
+    STATE.learning.renderKey = renderKey;
+
+    const set = (id, txt) => { const el = ui.getElementById(id); if (el) el.textContent = txt; };
+    set('coachStreak', String(L.streak != null ? L.streak : 0));
+    set('coachMistakes', String(L.mistakes != null ? L.mistakes : 0));
+    set('coachOppMistakes', String(L.opponentMistakes != null ? L.opponentMistakes : 0));
+    renderCoachMoveList(L);
+
+    const badge = ui.getElementById('coachBadge');
+    const better = ui.getElementById('coachBetter');
+    const sideLabel = ui.getElementById('coachSideLabel');
+    const main = ui.getElementById('coachMain');
+    const verdictEl = ui.getElementById('coachVerdict');
+    const moverWhite = isOpponent ? !userWhite : userWhite;
+
+    if (ply === 0) {
+      if (sideLabel) { sideLabel.textContent = '🟢 তোমার চাল'; sideLabel.className = 'coach-side-label side-user'; }
+      if (main) main.className = 'side-user';
+      if (badge) { badge.textContent = '💡'; badge.style.background = '#f5a623'; }
+      if (verdictEl) { verdictEl.textContent = 'তোমার পালা — ভাবো'; verdictEl.style.color = ''; }
+      set('coachMove', 'চাল দিলেই feedback পাবে');
+      set('coachWhy', '');
+      if (better) better.style.display = 'none';
+      STATE.learning.verdictKey = 'waiting-0';
+      return;
+    }
+
+    // Whose move: unmistakable label + card border colour by side.
+    if (sideLabel) {
+      sideLabel.textContent = isOpponent ? '🔵 প্রতিপক্ষের চাল' : '🟢 তোমার চাল';
+      sideLabel.className = 'coach-side-label ' + (isOpponent ? 'side-opp' : 'side-user');
+    }
+    if (main) main.className = isOpponent ? 'side-opp' : 'side-user';
+    set('coachMove', `${isOpponent ? 'প্রতিপক্ষের চাল' : 'তোমার চাল'}: ` +
+      `${pieceIconSan(pageLast.san, moverWhite)} ${pageLast.san}`);
+
+    if (pending) {
+      if (badge) { badge.textContent = '⏳'; badge.style.background = '#5a4f47'; }
+      if (verdictEl) {
+        verdictEl.textContent = '⏳ হিসাব হচ্ছে…';
+        verdictEl.style.color = '#b7a68c';
+      }
+      set('coachWhy', STATE.learning.retrying
+        ? 'আবার চেষ্টা করছি… Engine হিসাব শেষ হলেই এই চালের রায় আসবে।'
+        : 'Engine হিসাব শেষ হলেই এই চালের রায় আসবে।');
+      if (better) better.style.display = 'none';
+      if (STATE.learning.hintStage < 2) clearBoardArrow();
+      STATE.learning.verdictKey = 'pending-' + ply;
+      return;
+    }
+
+    const meta = QUALITY_META[last.quality];
+    const oppMistake = isOpponent &&
+      ['Mistake', 'Blunder', 'Miss'].includes(last.quality);
+    if (badge) {
+      badge.textContent = meta.icon;
+      badge.style.background = isOpponent ? '#4a90d9' : meta.color;
+      const key = ply + '|' + last.san + '|' + last.quality;
+      if (key !== STATE.learning.verdictKey) {
+        STATE.learning.verdictKey = key;
+        badge.classList.remove('pop');
+        void badge.offsetWidth;
+        badge.classList.add('pop');
+      }
+    }
+    if (verdictEl) {
+      verdictEl.textContent = oppMistake ? 'সুযোগ! প্রতিপক্ষ ভুল করেছে!'
+        : isOpponent ? 'প্রতিপক্ষের চাল — ' + meta.verdict
+        : 'তোমার চাল — ' + meta.verdict;
+      verdictEl.style.color = oppMistake ? '#ffb38a' : '';
+    }
+    let why = String(last.explanation || '');
+    if (last.fallback && classificationPending) {
+      why = STATE.learning.retrying
+        ? 'আবার চেষ্টা করছি… বিস্তারিত ব্যাখ্যা আসছে।'
+        : 'বিস্তারিত ব্যাখ্যা আসছে…';
+    }
+    if (GOOD_QUALITIES.includes(last.quality) && why.length > 110) {
+      why = why.split(/(?<=[।.!])\s/)[0];
+    }
+    set('coachWhy', why);
+    const showBetter = last.bestMove && last.bestMove !== last.san &&
+      !GOOD_QUALITIES.includes(last.quality);
+    if (better) {
+      if (showBetter) {
+        if (isOpponent) {
+          better.innerHTML = `প্রতিপক্ষের ভালো চাল ছিল: <b>${pieceIconSan(last.bestMove, moverWhite)} ` +
+            `${escapeHtml(last.bestMove)}</b>`;
+        } else {
+          better.innerHTML = `ভালো চাল ছিল: <b>${pieceIconSan(last.bestMove, userWhite)} ` +
+            `${escapeHtml(last.bestMove)}</b> — board-এ সবুজ arrow দেখো`;
+          if (STATE.learning.hintStage < 2 && last.bestUci) {
+            drawBoardArrow(last.bestUci, '#7ac74f', false);
+          }
+        }
+        better.style.display = 'block';
+      } else {
+        better.style.display = 'none';
+      }
+    }
+  }
+
+  function coachHint() {
+    const ui = getUI();
+    if (!ui) return;
+    const data = STATE.learning.data || {};
+    const L = data.learning || {};
+    const hintEl = ui.getElementById('coachHint');
+    // Hint is only for the user's own turn: on the opponent's turn the
+    // current best move is the opponent's, and showing it would break
+    // the one-side-only rule.
+    const userSide = L.userSide || (getOrientation() === 'black' ? 'B' : 'W');
+    const turnSide = data.turn || (((typeof data.ply === 'number' ? data.ply : readMoves().length) % 2 === 0) ? 'W' : 'B');
+    if (turnSide !== userSide) {
+      STATE.learning.hintStage = 0;
+      if (hintEl) {
+        hintEl.textContent = '💡 এখন প্রতিপক্ষের পালা — ও চাল দিলে তোমার Hint আসবে।';
+        hintEl.style.display = 'block';
+      }
+      return;
+    }
+    STATE.learning.hintStage += 1;
+    if (STATE.learning.hintStage === 1) {
+      let text = L.hintText || '';
+      if (!text && L.hintPiece) text = `${L.hintPiece} piece-টা নাড়ানোর কথা ভাবো।`;
+      if (!text) text = 'মাঝখান দখল আর piece গুলো সক্রিয় করার চাল খোঁজো।';
+      if (hintEl) { hintEl.textContent = '💡 ' + text; hintEl.style.display = 'block'; }
+    } else {
+      // Hint needs fresh data: if cached analysis is for an older ply,
+      // force one fetch, then redraw the arrow.
+      if ((data.ply || 0) < readMoves().length) {
+        fetchPythonAnalysis(true).then((py) => {
+          if (py) { STATE.learning.data = py; STATE.learning.renderKey = ''; }
+          if (STATE.learning.hintStage >= 2) {
+            STATE.learning.hintStage = 1;
+            coachHint();
+          }
+        }).catch(() => {});
+        if (hintEl) {
+          hintEl.textContent = '💡 হিসাব হচ্ছে…';
+          hintEl.style.display = 'block';
+        }
+        return;
+      }
+      const uci = data.bestUci || ''; // never fall back to a previous position's best move
+      if (uci) {
+        drawBoardArrow(uci, '#f5a623', true);
+        if (hintEl) {
+          hintEl.textContent = '💡 হলুদ dashed arrow-র চালটা ভেবে দেখো।';
+          hintEl.style.display = 'block';
+        }
+      } else if (hintEl) {
+        hintEl.textContent = '💡 এখনো analysis তৈরি হয়নি, একটু অপেক্ষা করো।';
+        hintEl.style.display = 'block';
+      }
+    }
+  }
+
+  function renderCoachGameOver(resultText) {
+    const ui = getUI();
+    if (!ui) return;
+    const box = ui.getElementById('coachGameOver');
+    const main = ui.getElementById('coachMain');
+    if (box) box.innerHTML = gameOverBannerHtml(resultText);
+    if (main) main.style.display = 'none';
+    clearBoardArrow();
+  }
+
+
   function ensureUI() {
     let host = document.getElementById('chess-move-overlay-host');
     if (host) return host;
@@ -743,6 +1296,145 @@
       }
       .footer .count { margin-left: auto; }
       .small { color: #b7a68c; font-size: 10px; }
+      .learn-btn {
+        background: #171310; color: #f6ead6; border: none; border-radius: 7px;
+        height: 22px; padding: 0 6px; cursor: pointer; font-size: 12px;
+        line-height: 22px; flex: none; font-weight: 800;
+      }
+      .learn-btn:hover { background: #2b231c; }
+      .learn-btn.active { background: #ff5a26; color: #fff; }
+      .panel.learning .learn-hide { display: none !important; }
+      #coachCard { display: none; }
+      .panel.learning #coachCard { display: block; animation: coachIn .25s ease; }
+      @keyframes coachIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+      .coach-score {
+        display: flex; justify-content: space-between; font-size: 11px;
+        color: #b7a68c; font-weight: 700; margin-bottom: 10px;
+      }
+      .coach-score b { color: #ffb38a; }
+      .coach-side-label {
+        display: inline-block; font-size: 13px; font-weight: 900;
+        border-radius: 999px; padding: 4px 12px; margin-bottom: 9px;
+        border: 2px solid #7ac74f; color: #b8e986;
+        background: rgba(122,199,79,.14);
+      }
+      .coach-side-label.side-opp {
+        border-color: #4a90d9; color: #a8d0f5;
+        background: rgba(74,144,217,.16);
+      }
+      #coachMain { border-left: 5px solid #7ac74f; padding-left: 9px; }
+      #coachMain.side-opp { border-left-color: #4a90d9; }
+      #coachMain.side-user { border-left-color: #ff5a26; }
+      .coach-list-wrap { margin-bottom: 10px; }
+      .coach-list-head, .coach-list-row {
+        display: grid; grid-template-columns: 24px 1fr 1fr; gap: 5px;
+        align-items: center;
+      }
+      .coach-list-head {
+        font-size: 12.5px; font-weight: 900; color: #a8d0f5;
+        text-transform: uppercase; letter-spacing: .4px;
+        padding: 0 26px 4px 0;
+      }
+      .coach-list-head .cl-user { color: #ffb38a; font-size: 13px; }
+      .coach-list-head .cl-opp { color: #a8d0f5; }
+      .coach-list-flex { display: flex; gap: 4px; align-items: stretch; }
+      .coach-list {
+        flex: 1; max-height: 92px; overflow-y: auto; overflow-x: hidden;
+        scrollbar-width: thick; scrollbar-color: #ff5a26 #2b231c;
+        padding-right: 2px;
+      }
+      .coach-list::-webkit-scrollbar { width: 12px; }
+      .coach-list::-webkit-scrollbar-track { background: #2b231c; border-radius: 6px; }
+      .coach-list::-webkit-scrollbar-thumb { background: #ff5a26; border-radius: 6px; }
+      .coach-list-row { padding: 1.5px 0; }
+      .coach-list-no { font-size: 10px; color: #8a7a63; font-weight: 800; text-align: right; }
+      .coach-list-empty { font-size: 11px; color: #8a7a63; padding: 4px 0; }
+      .coach-chip {
+        display: flex; align-items: center; gap: 5px; min-width: 0;
+        font-size: 11.5px; font-weight: 800; color: #f6ead6;
+        border-radius: 7px; padding: 3px 7px; white-space: nowrap;
+        overflow: hidden; text-overflow: ellipsis;
+        background: rgba(255,255,255,.05);
+      }
+      .coach-chip.empty { background: transparent; }
+      .coach-chip .chip-dot {
+        width: 8px; height: 8px; border-radius: 50%; flex: none;
+        background: #8a7a63;
+      }
+      .coach-chip.chip-user { box-shadow: inset 0 0 0 1.5px rgba(255,90,38,.75); }
+      .coach-chip .chip-q { margin-left: auto; font-size: 10.5px; font-weight: 900; opacity: .95; }
+      .coach-chip.q-unknown { color: #b7a68c; }
+      .coach-chip.latest { outline: 2px solid #f6ead6; outline-offset: -2px;
+        animation: chipPulse 1.2s ease-in-out infinite; }
+      @keyframes chipPulse { 50% { outline-color: rgba(246,234,214,.35); } }
+      .coach-chip.q-brilliant { background: rgba(58,167,201,.28); }
+      .coach-chip.q-brilliant .chip-dot { background: #3aa7c9; }
+      .coach-chip.q-great { background: rgba(74,144,217,.28); }
+      .coach-chip.q-great .chip-dot { background: #4a90d9; }
+      .coach-chip.q-best { background: rgba(122,199,79,.30); }
+      .coach-chip.q-best .chip-dot { background: #7ac74f; }
+      .coach-chip.q-excellent { background: rgba(139,195,74,.24); }
+      .coach-chip.q-excellent .chip-dot { background: #8bc34a; }
+      .coach-chip.q-good { background: rgba(127,166,80,.20); }
+      .coach-chip.q-good .chip-dot { background: #7fa650; }
+      .coach-chip.q-book { background: rgba(105,160,90,.18); }
+      .coach-chip.q-book .chip-dot { background: #69a05a; }
+      .coach-chip.q-inaccuracy { background: rgba(227,170,30,.26); }
+      .coach-chip.q-inaccuracy .chip-dot { background: #e3aa1e; }
+      .coach-chip.q-mistake { background: rgba(224,122,47,.32); }
+      .coach-chip.q-mistake .chip-dot { background: #e07a2f; }
+      .coach-chip.q-miss { background: rgba(186,85,211,.30); }
+      .coach-chip.q-miss .chip-dot { background: #ba55d3; }
+      .coach-chip.q-blunder { background: rgba(217,74,74,.38); }
+      .coach-chip.q-blunder .chip-dot { background: #e5484d; }
+      .coach-chip.q-unknown { background: rgba(255,255,255,.05); }
+      .coach-list-btns { display: flex; flex-direction: column; gap: 4px; }
+      .coach-list-btns button {
+        flex: 1; width: 22px; border: none; border-radius: 7px;
+        background: #2b231c; color: #ffb38a; font-size: 11px;
+        font-weight: 900; cursor: pointer; padding: 0;
+      }
+      .coach-list-btns button:hover { background: #3a2f24; }
+      .coach-legend {
+        display: flex; gap: 10px; font-size: 10px; font-weight: 700;
+        color: #b7a68c; margin-top: 5px;
+      }
+      .coach-legend .lg-dot {
+        display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+        margin-right: 3px; vertical-align: -1px;
+      }
+      .coach-badge-row { display: flex; align-items: center; gap: 10px; }
+      .coach-badge {
+        width: 44px; height: 44px; border-radius: 50%; flex: none;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 19px; font-weight: 900; color: #fff; background: #5a4f47;
+      }
+      .coach-badge.pop { animation: badgePop .45s cubic-bezier(.2,1.6,.4,1); }
+      @keyframes badgePop { 0% { transform: scale(.4); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
+      .coach-verdict { font-size: 18px; font-weight: 900; color: #f6ead6; line-height: 1.15; }
+      .coach-move { font-size: 12px; color: #b7a68c; font-weight: 700; margin-top: 2px; }
+      .coach-why { font-size: 12.5px; line-height: 1.5; margin-top: 10px; color: #e8dcc4; }
+      .coach-better {
+        margin-top: 10px; background: #241b12; border: 1px solid #3a2f24;
+        border-radius: 10px; padding: 8px 10px; font-size: 12.5px; color: #e8dcc4;
+      }
+      .coach-better b { color: #7ac74f; }
+      .coach-hint {
+        margin-top: 10px; background: #2b231c; border-radius: 10px;
+        padding: 8px 10px; font-size: 12.5px; color: #ffd9a8; line-height: 1.5;
+      }
+      .coach-btns { display: flex; gap: 7px; margin-top: 11px; }
+      .coach-btns button {
+        flex: 1; border: none; border-radius: 10px; padding: 9px 4px;
+        font-size: 12px; font-weight: 800; cursor: pointer;
+      }
+      .coach-hint-btn { background: #ff5a26; color: #fff; }
+      .coach-hint-btn:hover { background: #ff6c3d; }
+      .coach-off-btn { background: #2b231c; color: #b7a68c; }
+      @media (prefers-reduced-motion: reduce) {
+        .panel.learning #coachCard, .coach-badge.pop,
+        .coach-chip.latest { animation: none; }
+      }
       .minimized .body { display: none; }
       .minimized { width: 200px; }
     `;
@@ -756,28 +1448,70 @@
           <div class="subtitle">AUTO ANALYSIS · DRAG TO MOVE</div>
         </div>
         <span class="live-pill" id="livePill"><span class="dot">●</span> LIVE · AUTO</span>
+        <button class="learn-btn" id="learningBtn" title="Learning Mode চালু/বন্ধ">🎓</button>
         <button class="icon-btn" id="minBtn" title="Minimize">–</button>
         <button class="icon-btn" id="closeBtn" title="Hide">×</button>
       </div>
       <div class="body">
-        <div class="status" id="status">Waiting for moves...</div>
-        <div class="card">
+        <div class="status learn-hide" id="status">Waiting for moves...</div>
+        <div class="card" id="coachCard">
+          <div class="card-head"><span class="num">🎓</span> LEARNING COACH</div>
+          <div class="coach-list-wrap">
+            <div class="coach-list-head"><span></span><span class="cl-user">🟢 তুমি</span><span class="cl-opp">🔵 প্রতিপক্ষ</span></div>
+            <div class="coach-list-flex">
+              <div class="coach-list" id="coachMoveList"></div>
+              <div class="coach-list-btns">
+                <button id="coachListUp" title="ওপরে">▲</button>
+                <button id="coachListDown" title="নিচে">▼</button>
+              </div>
+            </div>
+            <div class="coach-legend">
+              <span><span class="lg-dot" style="background:#7ac74f"></span>ভালো</span>
+              <span><span class="lg-dot" style="background:#e07a2f"></span>ভুল</span>
+              <span><span class="lg-dot" style="background:#e5484d"></span>বড় ভুল</span>
+            </div>
+          </div>
+          <div id="coachGameOver"></div>
+          <div id="coachMain">
+            <div class="coach-score">
+              <span>🔥 Streak <b id="coachStreak">0</b></span>
+              <span>তোমার ভুল <b id="coachMistakes">0</b></span>
+              <span>ওর ভুল <b id="coachOppMistakes">0</b></span>
+            </div>
+            <div class="coach-side-label side-user" id="coachSideLabel">🟢 তোমার চাল</div>
+            <div class="coach-badge-row">
+              <div class="coach-badge" id="coachBadge">💡</div>
+              <div>
+                <div class="coach-verdict" id="coachVerdict">তোমার পালা — ভাবো</div>
+                <div class="coach-move" id="coachMove">চাল দিলেই feedback পাবে</div>
+              </div>
+            </div>
+            <div class="coach-why" id="coachWhy"></div>
+            <div class="coach-better" id="coachBetter" style="display:none"></div>
+            <div class="coach-hint" id="coachHint" style="display:none"></div>
+            <div class="coach-btns">
+              <button class="coach-hint-btn" id="coachHintBtn">💡 Hint</button>
+              <button class="coach-off-btn" id="learningOffBtn">Learning বন্ধ</button>
+            </div>
+          </div>
+        </div>
+        <div class="card learn-hide">
           <div class="card-head"><span class="num">01</span> EVALUATION</div>
           <div class="analysis" id="analysisBox">
             <div class="eval-row"><span class="eval-num">--</span>
             <span class="eval-text">Analyze button e click korun.</span></div>
           </div>
         </div>
-        <div class="card">
+        <div class="card learn-hide">
           <div class="card-head"><span class="num">02</span> MOVES</div>
           <div class="moves" id="movesWrap"><div class="empty">No moves yet</div></div>
         </div>
-        <div class="row">
+        <div class="row learn-hide">
           <button class="action accent" id="analyzeBtn">Analyze</button>
           <button class="action" id="copyBtn">Copy Moves</button>
           <button class="action" id="copyFenBtn">Copy FEN</button>
         </div>
-        <div class="segmented" id="sideSegmented">
+        <div class="segmented learn-hide" id="sideSegmented">
           <button data-side="auto" class="active">Auto</button>
           <button data-side="w">White</button>
           <button data-side="b">Black</button>
@@ -787,7 +1521,7 @@
           <option value="w">White</option>
           <option value="b">Black</option>
         </select>
-        <div class="footer">
+        <div class="footer learn-hide">
           <span id="engineStatus">Engine: not started</span>
           <span id="pythonStatus">Python: not connected</span>
           <span class="count" id="count">0 moves</span>
@@ -854,6 +1588,32 @@
       } catch {}
     };
     panel.querySelector('#reviewBtn').addEventListener('click', openReview);
+    panel.querySelector('#learningBtn').addEventListener('click', () => {
+      setLearningMode(!STATE.learning.on);
+    });
+    panel.querySelector('#learningOffBtn').addEventListener('click', () => {
+      setLearningMode(false);
+    });
+    panel.querySelector('#coachHintBtn').addEventListener('click', () => coachHint());
+    // Click/hold scroll for the coach move list (mouse wheel is broken).
+    const wireListScroll = (btn, dir) => {
+      if (!btn) return;
+      let timer = null;
+      const step = () => {
+        const el = panel.querySelector('#coachMoveList');
+        if (el) el.scrollTop += dir * 46;
+      };
+      const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
+      btn.addEventListener('click', step);
+      btn.addEventListener('pointerdown', () => { stop(); timer = setInterval(step, 180); });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) =>
+        btn.addEventListener(ev, stop));
+    };
+    wireListScroll(panel.querySelector('#coachListUp'), -1);
+    wireListScroll(panel.querySelector('#coachListDown'), 1);
+    window.addEventListener('resize', positionBoardArrow);
+    window.addEventListener('scroll', positionBoardArrow, true);
+    loadLearningPref((on) => { if (on) setLearningMode(true, { skipSave: true }); });
     panel.addEventListener('click', (e) => {
       if (e.target.closest && e.target.closest('[data-open-review]')) openReview();
     });
@@ -1141,6 +1901,7 @@
     if (gameResult) {
       const box = ui.getElementById('analysisBox');
       if (box) box.innerHTML = gameOverBannerHtml(gameResult);
+      if (STATE.learning.on) renderCoachGameOver(gameResult);
       const pill = ui.getElementById('livePill');
       if (pill) {
         pill.classList.add('over');
@@ -1238,9 +1999,106 @@
     return '';
   }
 
-  async function fetchPythonAnalysis() {
+  async function fetchPythonAnalysis(force = false) {
+    // Poll at most every 700ms, and only when the ply changed, the
+    // classification is still pending, or a hint needs fresh data.
+    const ply = readMoves().length;
+    const now = Date.now();
+    const cache = STATE.learning.analysisCache;
+    if (!force && cache) {
+      const L = cache.learning || {};
+      const confirmed = learningClassifiedPly(L, cache) >= ply && ply > 0;
+      if (ply === STATE.learning.analysisFetchPly && confirmed) return cache;
+      if (now - STATE.learning.lastAnalysisFetchAt < 700) return cache;
+    }
+    STATE.learning.lastAnalysisFetchAt = now;
+    STATE.learning.analysisFetchPly = ply;
     const data = await fetchPythonJson('/api/analysis');
-    return data && data.ok ? data : null;
+    const ok = data && data.ok ? data : null;
+    if (!ok) {
+      // Python unreachable: drop stale verdicts instead of serving the
+      // cache from the dead process.
+      markPythonDisconnected('analysis unreachable');
+      return null;
+    }
+    // Reachable again after a disconnect: full state re-push so the
+    // fresh process knows the current game.
+    if (STATE.pythonReconnecting) markPythonConnected();
+    // Empty / ply-mismatched payload (fresh Python with no state, or
+    // push still in flight): pending, not a verdict. If the mismatch
+    // persists, the push was lost — force it again.
+    const dataPly = typeof ok.ply === 'number' ? ok.ply : -1;
+    if (ply > 0 && dataPly !== ply) {
+      if (!STATE._analysisMismatchAt) STATE._analysisMismatchAt = now;
+      if (now - STATE._analysisMismatchAt > 2500) {
+        STATE._analysisMismatchAt = now;
+        forcePushCurrentState();
+      }
+    } else {
+      STATE._analysisMismatchAt = 0;
+    }
+    STATE.learning.analysisCache = ok;
+    return ok;
+  }
+
+  // Is the learning classification for the current ply still missing?
+  function learningClassificationPending() {
+    const ply = readMoves().length;
+    if (!STATE.learning.on || ply === 0) return false;
+    if (STATE.gameResult || detectGameResult()) return false;
+    const data = STATE.learning.data || {};
+    return learningClassifiedPly(data.learning || {}, data) < ply;
+  }
+
+  // While classification is pending, poll Python every 700ms until it
+  // lands — regardless of payload sameness or render cache keys.
+  // (Previously the retry was only scheduled on some code paths: when
+  // the best-move fast path returned early, no retry was ever queued
+  // and the coach card sat on '⏳ হিসাব হচ্ছে…' forever.)
+  // Watchdog: pending >4s => force re-push full state (dedupe
+  // cleared), repeat every 5s (slowing after a few tries), and show
+  // 'আবার চেষ্টা করছি…' so the card never looks frozen.
+  function scheduleLearningRetry() {
+    if (!STATE.learning.on || STATE.learning.retryTimer) return;
+    STATE.learning.retryTimer = setTimeout(async () => {
+      STATE.learning.retryTimer = 0;
+      if (!STATE.learning.on) return;
+      const ply = readMoves().length;
+      if (ply === 0 || STATE.gameResult || detectGameResult()) return;
+      if (!learningClassificationPending() && !STATE.pythonReconnecting) return;
+      const now = Date.now();
+      if (STATE.learning.pendingForPly !== ply) {
+        STATE.learning.pendingForPly = ply;
+        STATE.learning.pendingSince = now;
+        STATE.learning.lastWatchdogPushAt = 0;
+        STATE.learning.watchdogPushCount = 0;
+        STATE.learning.retrying = false;
+      }
+      const pendingFor = now - (STATE.learning.pendingSince || now);
+      const pushGap = STATE.learning.watchdogPushCount >= 6 ? 15000 : 5000;
+      if (STATE.pythonReconnecting
+          || (pendingFor > 4000
+            && now - STATE.learning.lastWatchdogPushAt >= pushGap)) {
+        STATE.learning.lastWatchdogPushAt = now;
+        STATE.learning.watchdogPushCount += 1;
+        if (!STATE.learning.retrying) {
+          STATE.learning.retrying = true;
+          STATE.learning.renderKey = ''; // repaint with retry text
+          renderCoach();
+        }
+        forcePushCurrentState(true);
+      }
+      // Force: bypass the 700ms cache throttle so every poll is a
+      // real request while pending.
+      const py = await fetchPythonAnalysis(true).catch(() => null);
+      if (py && py.ply === readMoves().length) {
+        STATE.learning.data = py;
+      }
+      if (STATE.learning.on) renderCoach();
+      if (learningClassificationPending() || STATE.pythonReconnecting) {
+        scheduleLearningRetry();
+      }
+    }, 700);
   }
 
   async function analyzeCurrentPositionInner(manual = false) {
@@ -1270,7 +2128,11 @@
     // Stockfish. Reuse it instead of a second, slower browser search.
     const movesNow = readMoves();
     const py = await fetchPythonAnalysis();
-    if (py && py.ply >= movesNow.length && py.bestMove && py.bestMove !== '-') {
+    if (py && py.ply === movesNow.length) {
+      STATE.learning.data = py;
+      if (STATE.learning.on) renderCoach();
+    }
+    if (py && py.ply === movesNow.length && py.bestMove && py.bestMove !== '-') {
       const whiteCp = typeof py.whiteCp === 'number' ? py.whiteCp : 0;
       const evalText = whiteCp >= 150 ? 'White is much better'
         : whiteCp >= 20 ? 'White slightly better'
@@ -1295,9 +2157,30 @@
         `<span class="best-move">${escapeHtml(py.bestMove)}</span></div>` +
         lastHtml;
       setEngineStatus('Engine: Python (fast)');
+      // Best move ready does not mean learning classification is:
+      // keep polling or the coach card sticks on 'হিসাব হচ্ছে…'.
+      if (STATE.learning.on && learningClassificationPending()) {
+        scheduleLearningRetry();
+      }
       return;
     }
 
+    if (STATE.learning.on) {
+      // Learning feedback comes from Python only. The browser-engine
+      // fallback was slow and mislabelled mate swings as Blunder.
+      if (py && py.ply === movesNow.length) {
+        STATE.learning.data = py;
+        renderCoach();
+        const L = py.learning || {};
+        if (learningClassifiedPly(L, py) < movesNow.length) {
+          scheduleLearningRetry();
+        }
+      } else {
+        renderCoach();
+        scheduleLearningRetry();
+      }
+      return;
+    }
     if (!STATE.engineReady && !manual) return;
     analysisBox.innerHTML = '<div class="eval-row"><span class="eval-num">…</span>' +
       '<span class="eval-text">Analyzing (Stockfish)…</span></div>' + evalBarHtml(0);
@@ -1357,6 +2240,12 @@
           `<span class="quality q-unknown">Unknown</span></div>`;
       }
 
+      STATE.learning.data = {
+        ply: moves.length, bestMove: best, bestUci: result.bestmove,
+        quality: STATE.lastQuality ? STATE.lastQuality.label : '',
+        turn: turn === 'b' ? 'B' : 'W',
+      };
+      if (STATE.learning.on) renderCoach();
       analysisBox.innerHTML =
         `<div class="eval-row"><span class="eval-num">${escapeHtml(scoreText)}</span>` +
         `<span class="eval-text">${evalText}</span></div>` +
@@ -1395,7 +2284,7 @@
     }
   }
 
-  async function pushStateToPython(fen, moves, ply) {
+  async function pushStateToPython(fen, moves, ply, opts = {}) {
     try {
       const rows = formatMoveRows(moves);
       const movesText = rows.map(r => `${r.moveNo}. ${r.white}${r.black ? ' ' + r.black : ''}`).join('\n').trim();
@@ -1416,9 +2305,11 @@
       const key = `${fen || ''}|${ply}|${movesText}|${gameResult}`;
       const now = Date.now();
       // Skip only when already connected and exact same state was sent recently.
-      if (STATE._lastPushKey === key && STATE.pythonConnected && (now - (STATE._lastPushAt || 0) < 3000)) return;
+      // A forced push (reconnect) always goes through, even for the
+      // identical moves: the fresh Python process has never seen them.
+      if (!opts.force && STATE._lastPushKey === key && STATE.pythonConnected && (now - (STATE._lastPushAt || 0) < 3000)) return;
       // When disconnected, retry same key at most every 2s.
-      if (STATE._lastPushKey === key && !STATE.pythonConnected && (now - (STATE._lastPushAt || 0) < 2000)) return;
+      if (!opts.force && STATE._lastPushKey === key && !STATE.pythonConnected && (now - (STATE._lastPushAt || 0) < 2000)) return;
       STATE._lastPushKey = key;
       STATE._lastPushAt = now;
 
@@ -1472,20 +2363,25 @@
       }
 
       if (!result || !result.ok) throw new Error((result && result.error) || 'push failed');
-      STATE.pythonConnected = true;
-      STATE.pythonLastError = '';
-      STATE.pythonLastPushAt = Date.now();
-      setPythonStatus('Python: connected', true);
+      markPythonConnected();
     } catch (e) {
-      STATE.pythonConnected = false;
-      STATE.pythonLastError = String((e && e.message) || e);
-      const msg = STATE.pythonLastError.slice(0, 80);
-      setPythonStatus(`Python: not connected (${msg})`, false);
+      const msg = String((e && e.message) || e);
+      if (STATE.pythonEverConnected) {
+        // Was up, now gone: clear stale verdicts, show reconnecting.
+        markPythonDisconnected(msg);
+      } else {
+        STATE.pythonConnected = false;
+        STATE.pythonLastError = msg;
+        setPythonStatus(`Python: not connected (${msg.slice(0, 80)})`, false);
+      }
       // Python app may not be running or Chrome blocked the request; retry next tick.
     }
   }
 
   function render() {
+    const nowMs = Date.now();
+    if (nowMs - STATE._lastRenderAt < 200) { scheduleArrowPosition(); return; }
+    STATE._lastRenderAt = nowMs;
     const host = ensureUI();
     const root = host.shadowRoot;
     if (!root) return;
@@ -1507,7 +2403,22 @@
     }
 
     const changed = key !== STATE.lastMovesKey;
+    if (STATE.learning.on) scheduleArrowPosition();
     if (changed) {
+      if (STATE.learning.on) {
+        STATE.learning.hintStage = 0;
+        clearBoardArrow();
+        const hintEl = root.getElementById('coachHint');
+        if (hintEl) hintEl.style.display = 'none';
+        const grNow = detectGameResult();
+        if (grNow) { STATE.gameResult = grNow; renderCoachGameOver(grNow); }
+        const goBox = root.getElementById('coachGameOver');
+        const goMain = root.getElementById('coachMain');
+        if (goBox && !detectGameResult()) {
+          goBox.innerHTML = '';
+          if (goMain) goMain.style.display = '';
+        }
+      }
       STATE.lastMovesKey = key;
       if (moves.length === 0) {
         wrap.innerHTML = '<div class="empty">No moves yet</div>';
@@ -1530,6 +2441,7 @@
       }
 
       // snapshot FEN for this ply
+      STATE._lastSnapshotAt = nowMs;
       snapshotFen();
 
       // auto-analyze on new move (lightweight)
@@ -1539,8 +2451,8 @@
         // auto analyze current position
         analyzeCurrentPosition(false).catch(() => {});
       }
-    } else {
-      // still keep FEN snapshot fresh
+    } else if (nowMs - STATE._lastSnapshotAt > 3000) {
+      STATE._lastSnapshotAt = nowMs;
       snapshotFen();
     }
   }

@@ -272,6 +272,10 @@ class EvalBar(QWidget):
 def classify_move(prev_cp: int | None, curr_cp: int | None, moved_by_white: bool) -> str:
     if prev_cp is None or curr_cp is None:
         return "Unknown"
+    # Cap mate scores (+-100000) so forced-mate sequences are not all
+    # labelled Blunder and a mate-delivering move is not punished.
+    prev_cp = max(-1500, min(1500, prev_cp))
+    curr_cp = max(-1500, min(1500, curr_cp))
     loss = (prev_cp - curr_cp) if moved_by_white else (curr_cp - prev_cp)
     loss = max(0, loss)
     if loss <= 20:
@@ -642,7 +646,32 @@ class MainWindow(QMainWindow):
         self._fen_cache: dict[str, tuple[str, int]] = {}
 
         self._last_analysis_payload: dict[str, Any] = {"ok": False}
-        self.server.get_analysis = lambda: self._last_analysis_payload
+        self._learning_cache: dict[tuple[str, str], dict[str, Any]] = {}
+        self._last_learning: dict[str, Any] | None = None
+        self._review_requested_text = ""
+        self._review_completed_text = ""
+        self._review_applied_gen = 0
+        # Incremental review: classified rows keyed by ply, published
+        # one by one as positions finish (latest moves first), so
+        # Learning feedback advances during live play instead of
+        # waiting for a whole-game pass that every new move aborted.
+        self._review_rows_by_index: dict[int, dict[str, Any]] = {}
+        self._pending_since: dict[int, float] = {}
+        # Engine watchdog: track every search job so a hung Stockfish
+        # search can be stopped / the process restarted automatically
+        # instead of freezing analysis+review until app restart.
+        self._search_jobs: dict[int, dict[str, Any]] = {}
+        self._search_job_seq = 0
+        self._engine_restarting = False
+        self._worker_token = 0
+        self._analysis_running_since = 0.0
+        self.WATCHDOG_ANALYSIS_TIMEOUT = 20.0
+        self.WATCHDOG_REVIEW_TIMEOUT = 15.0
+        self.WATCHDOG_NO_PROGRESS = 15.0
+        self.WATCHDOG_STOP_GRACE = 5.0
+        self._seen_first_state = False
+        self._review_started_at = 0.0
+        self.server.get_analysis = self.api_analysis
         self.server.get_review = self.api_review
         self.server.post_pgn = self.api_pgn
         self.server.post_legal = self.api_legal
@@ -1052,6 +1081,126 @@ class MainWindow(QMainWindow):
         parts.append(f"state.ply={self.state.ply} moves_chars={len(self.state.moves_text)} fen={'yes' if self.state.fen else 'no'} updated={int(self.state.updated_at or 0)}")
         self.debug.setPlainText("\n".join(parts))
 
+    def _analyse(self, board, *, depth: int, multipv: int, kind: str):
+        """Run one engine search under watchdog tracking.
+
+        Records start + last-progress time; the watchdog stops or
+        restarts the engine if a search hangs. Uses the CURRENT
+        engine_lock object so a watchdog restart (which swaps the
+        lock) frees new searches even if the hung thread never
+        returns.
+        """
+        lock = self.engine_lock
+        engine = self.engine
+        with self._work_lock:
+            self._search_job_seq += 1
+            job_id = self._search_job_seq
+        job = {"kind": kind, "started": time.time(),
+               "progress": time.time(), "stop_at": 0.0,
+               "engine": engine}
+        with lock:
+            with self._work_lock:
+                self._search_jobs[job_id] = job
+            try:
+                return engine.analyse_position(
+                    board, depth=depth, multipv=multipv,
+                    on_progress=lambda _r: job.__setitem__(
+                        "progress", time.time()))
+            finally:
+                with self._work_lock:
+                    self._search_jobs.pop(job_id, None)
+
+    def _watchdog_tick(self) -> None:
+        """Self-recovery for a hung engine search (GUI timer)."""
+        if self._closing or self._engine_restarting:
+            return
+        now = time.time()
+        with self._work_lock:
+            jobs = list(self._search_jobs.values())
+            analysis_running = self._analysis_running
+            running_since = self._analysis_running_since
+        for job in jobs:
+            timeout = (self.WATCHDOG_REVIEW_TIMEOUT
+                       if job["kind"] == "review"
+                       else self.WATCHDOG_ANALYSIS_TIMEOUT)
+            age = now - job["started"]
+            idle = now - job["progress"]
+            if age <= timeout and idle <= self.WATCHDOG_NO_PROGRESS:
+                continue
+            if not job["stop_at"]:
+                job["stop_at"] = now
+                self.append_log(
+                    f"Watchdog: {job['kind']} search {age:.0f}s, stopping")
+                try:
+                    job["engine"].request_stop()
+                except Exception:
+                    pass
+                continue
+            if now - job["stop_at"] >= self.WATCHDOG_STOP_GRACE:
+                self._restart_engine_async(job["engine"])
+                return
+        # _analysis_running stuck with no live search job.
+        if analysis_running and not jobs and running_since \
+                and now - running_since > 30:
+            self.append_log("Watchdog: analysis flag stuck, resetting")
+            with self._work_lock:
+                self._analysis_running = False
+                self._analysis_pending = None
+            self.last_analyzed_fen = ""
+            if self.state.fen:
+                self.analyze_current(auto=True)
+            if self.state.moves_text:
+                self._review_requested_text = ""
+                self.start_full_review()
+
+    def _restart_engine_async(self, old_engine) -> None:
+        if self._engine_restarting or self._closing:
+            return
+        self._engine_restarting = True
+        self.status.setText("Engine আবার চালু হচ্ছে…")
+        self.append_log("Watchdog: restarting Stockfish engine")
+
+        def run():
+            try:
+                # Close old process without blocking forever on it.
+                closer = threading.Thread(
+                    target=lambda: _safe_close(old_engine), daemon=True)
+                closer.start()
+                closer.join(timeout=3.0)
+                new_engine = StockfishEngine(StockfishConfig())
+                # Swap engine + lock first: new searches are freed
+                # even if the hung thread never releases the old lock.
+                self.engine = new_engine
+                self.engine_lock = threading.Lock()
+                with self._work_lock:
+                    self._worker_token += 1
+                    self._search_jobs = {
+                        k: v for k, v in self._search_jobs.items()
+                        if v.get("engine") is not old_engine}
+                    self._analysis_running = False
+                    self._analysis_pending = None
+                    self._review_running = False
+                    self._review_pending = None
+                self.last_analyzed_fen = ""
+                self._review_requested_text = ""
+                if self._review_completed_text != self.state.moves_text:
+                    self._review_completed_text = ""
+                name = new_engine.start()
+                self.signals.log.emit(f"Engine আবার চালু হয়েছে: {name}")
+                self.signals.engine_ready.emit()
+            except Exception as exc:
+                self.signals.log.emit(f"Engine restart failed: {exc}")
+            finally:
+                self._engine_restarting = False
+
+        def _safe_close(eng):
+            try:
+                eng.close()
+            except Exception:
+                pass
+
+        threading.Thread(target=run, daemon=True).start()
+
     def _start_engine_async(self) -> None:
         def run():
             try:
@@ -1064,8 +1213,11 @@ class MainWindow(QMainWindow):
 
     def on_engine_ready(self) -> None:
         self.status.setText("Engine ready")
+        # State may have arrived before the engine (restart mid-game):
+        # rebuild analysis + review now instead of waiting for a move.
         if self.state.fen:
             self.analyze_current(auto=False)
+        if self.state.moves_text:
             self.start_full_review()
 
     def on_state_received(self, payload: dict) -> None:
@@ -1100,6 +1252,18 @@ class MainWindow(QMainWindow):
         changed = ((moves_text != self.state.moves_text)
                    or (fen != self.state.fen) or (ply != self.state.ply)
                    or (game_result != self.state.game_result))
+        # Self-healing after a Python restart mid-game: the first
+        # state push (even if the extension considers it unchanged)
+        # and any push while we have no classified rows must trigger
+        # a full analysis + review rebuild.
+        if not self._seen_first_state:
+            changed = True
+            self._seen_first_state = True
+        elif moves_text and not self.review_rows and not self._review_running:
+            changed = True
+        elif moves_text and int(self._last_analysis_payload.get("ply") or 0) < ply \
+                and not self._analysis_running:
+            changed = True
         self.state = BrowserState(
             fen=fen,
             moves_text=moves_text,
@@ -1252,6 +1416,7 @@ class MainWindow(QMainWindow):
     def refresh_status(self) -> None:
         if self._closing:
             return
+        self._watchdog_tick()
         if self.state.updated_at:
             age = time.time() - self.state.updated_at
             if age > 4 and self._game_over_info() is None:
@@ -1281,7 +1446,9 @@ class MainWindow(QMainWindow):
                 self.status.setText("Engine not ready yet... (wait)")
                 self.append_log("Engine not ready yet")
             return
-        if auto and fen == self.last_analyzed_fen:
+        ply_now = int(self.state.ply or 0)
+        if auto and fen == self.last_analyzed_fen and \
+                int(self._last_analysis_payload.get("ply") or 0) >= ply_now > 0:
             return
         self.last_analyzed_fen = fen
         ply = int(self.state.ply or len(parse_moves_text(self.state.moves_text)))
@@ -1297,6 +1464,7 @@ class MainWindow(QMainWindow):
             already_running = self._analysis_running
             if not already_running:
                 self._analysis_running = True
+                self._analysis_running_since = time.time()
         if already_running:
             try:
                 self.engine.request_stop()
@@ -1306,7 +1474,10 @@ class MainWindow(QMainWindow):
         threading.Thread(target=self._analysis_worker, daemon=True).start()
 
     def _analysis_worker(self) -> None:
+        token = self._worker_token
         while True:
+            if token != self._worker_token:
+                return
             with self._work_lock:
                 job = self._analysis_pending
                 self._analysis_pending = None
@@ -1319,9 +1490,8 @@ class MainWindow(QMainWindow):
             except Exception:
                 continue
             try:
-                with self.engine_lock:
-                    result = self.engine.analyse_position(
-                        board, depth=depth, multipv=multipv)
+                result = self._analyse(
+                    board, depth=depth, multipv=multipv, kind="analysis")
             except Exception as exc:
                 if not self._closing:
                     self.signals.log.emit(f"Analysis failed: {exc}")
@@ -1332,6 +1502,12 @@ class MainWindow(QMainWindow):
                 superseded = self._analysis_pending is not None
             if superseded or self._closing:
                 continue
+            # Seed the review cache: the current position's analysis
+            # is exactly what classifying the last move needs, so the
+            # review worker / learning fast path can reuse it free.
+            if len(self._review_cache) > 600:
+                self._review_cache.clear()
+            self._review_cache[(fen, depth)] = result
             quality = "Unknown"
             prev = self.prev_result_by_ply.get(ply - 1)
             curr_cp = score_to_white_cp(result)
@@ -1346,13 +1522,25 @@ class MainWindow(QMainWindow):
                 }
             # Emit to GUI thread through a queued signal. QTimer.singleShot from
             # this worker thread has no Qt event loop, so UI updates never ran.
-            self.signals.analysis_result.emit(result, quality, ply)
+            # Guarded: an exception here must not kill the worker with
+            # _analysis_running stuck True (that froze review forever).
+            try:
+                self.signals.analysis_result.emit(result, quality, ply)
+            except Exception:
+                pass
 
     def apply_analysis_result(self, result: EngineAnalysisResult, quality: str, ply: int) -> None:
         if self._closing:
             return
-        # Game already finished: keep the game-over banner.
+        # Game already finished: keep the game-over banner, but still
+        # advance the shared payload ply/fen so the overlay does not
+        # keep showing feedback for the move before mate.
         if self._game_over_info() is not None:
+            payload = dict(self._last_analysis_payload)
+            payload.update({"ok": True, "ply": int(self.state.ply or ply),
+                            "fen": self.state.fen, "bestMove": "",
+                            "bestUci": "", "quality": quality})
+            self._last_analysis_payload = payload
             return
         self.last_result = result
         self.eval.setText(result.evaluation_text)
@@ -1455,9 +1643,34 @@ class MainWindow(QMainWindow):
         moves_text = self.state.moves_text.strip()
         if not moves_text:
             return
+        # Repeated identical state pushes (game-over dialog text churn,
+        # overlay re-pushes) must not invalidate a running/finished
+        # review — that left rows stuck at eval '--' / quality '...'.
+        if moves_text == self._review_completed_text:
+            return
+        with self._work_lock:
+            pending_text = self._review_pending[1] if self._review_pending else ""
+        if moves_text == self._review_requested_text and (
+                pending_text == moves_text
+                or (self._review_running
+                    and time.time() - self._review_started_at < 120)):
+            return
+        self._review_requested_text = moves_text
+        self._review_started_at = time.time()
         gen = self.review_generation + 1
         self.review_generation = gen
-        depth = max(6, min(10, int(self.depth.value())))
+        # Depth 8: one position must finish in ~1s so the latest
+        # move's verdict lands during live play.
+        depth = max(6, min(8, int(self.depth.value())))
+        # Drop classified rows that no longer match this move list
+        # (new game); rows for the same moves survive across jobs.
+        tokens = parse_moves_text(moves_text)
+        with self.review_lock:
+            self._review_rows_by_index = {
+                i: r for i, r in self._review_rows_by_index.items()
+                if 1 <= i <= len(tokens) and r.get("move") == tokens[i - 1]}
+            self.review_rows = [self._review_rows_by_index[i]
+                                for i in sorted(self._review_rows_by_index)]
         with self._work_lock:
             self._review_pending = (gen, moves_text, self.state.fen, depth)
             already_running = self._review_running
@@ -1467,8 +1680,56 @@ class MainWindow(QMainWindow):
             return
         threading.Thread(target=self._review_worker, daemon=True).start()
 
+    def _make_review_row(self, i: int, san: str, boards, played_moves,
+                         results) -> dict[str, Any]:
+        moved_by_white = boards[i - 1].turn == chess.WHITE
+        info = self._classify_row(
+            index=i, san=san, board_before=boards[i - 1],
+            board_after=boards[i], played=played_moves[i - 1],
+            result_before=results.get(i - 1),
+            result_after=results.get(i))
+        return {
+            "index": i, "move": san,
+            "side": "W" if moved_by_white else "B",
+            "eval": self._eval_text(results.get(i), boards[i]),
+            "quality": info["simpleQuality"],
+            "label": info["quality"],
+            "explanation": info["explanation"],
+            "bestMove": info["bestMove"],
+            "bestUci": info["bestUci"],
+            "cpLoss": info["cpLoss"],
+            "category": info["category"],
+        }
+
+    def _publish_review_rows(self, gen: int,
+                             new_rows: list[dict[str, Any]]) -> None:
+        """Merge freshly classified rows and emit a snapshot.
+
+        Called from the review worker after EACH position finishes,
+        so classifiedPly advances move by move during live play.
+        Already-classified rows are never discarded by a new move.
+        """
+        if not new_rows or self._closing:
+            return
+        tokens = parse_moves_text(self.state.moves_text or "")
+        with self.review_lock:
+            for row in new_rows:
+                i = int(row.get("index") or 0)
+                if 1 <= i <= len(tokens) and row.get("move") == tokens[i - 1]:
+                    self._review_rows_by_index[i] = row
+            self.review_rows = [self._review_rows_by_index[i]
+                                for i in sorted(self._review_rows_by_index)]
+            snapshot = list(self.review_rows)
+        try:
+            self.signals.review_result.emit(gen, snapshot)
+        except Exception:
+            pass
+
     def _review_worker(self) -> None:
+        token = self._worker_token
         while True:
+            if token != self._worker_token:
+                return
             with self._work_lock:
                 job = self._review_pending
                 self._review_pending = None
@@ -1477,80 +1738,136 @@ class MainWindow(QMainWindow):
                     return
             gen, moves_text, target_fen, depth = job
             if not self.engine.is_running:
+                # Do not lose the job: retry shortly once engine is up.
+                time.sleep(0.5)
+                with self._work_lock:
+                    if self._review_pending is None and not self._closing:
+                        self._review_pending = job
+                        continue
                 continue
             try:
                 fens, sans = fens_from_moves(moves_text, target_fen)
             except Exception:
                 continue
-
-            # Initial position (cached after the first game).
-            initial_fen = chess.Board().fen()
-            all_fens = [initial_fen] + list(fens)
-            results: dict[str, EngineAnalysisResult | None] = {}
-            aborted = False
-            for fen_i in all_fens:
-                if self._closing:
-                    aborted = True
-                    break
-                with self._work_lock:
-                    newer = self._review_pending is not None
-                if newer:
-                    # A newer move list is waiting; stop wasting engine
-                    # time on this one. Cached positions stay cached.
-                    aborted = True
-                    break
-                cached = self._review_cache.get((fen_i, depth))
-                if cached is not None:
-                    results[fen_i] = cached
-                    continue
-                # Current-position analysis has priority over review.
-                while True:
-                    with self._work_lock:
-                        analysis_busy = (self._analysis_running
-                                         or self._analysis_pending is not None)
-                    if not analysis_busy or self._closing:
-                        break
-                    time.sleep(0.05)
-                try:
-                    b = chess.Board(fen_i)
-                    with self.engine_lock:
-                        r = self.engine.analyse_position(
-                            b, depth=depth, multipv=1)
-                    results[fen_i] = r
-                    if len(self._review_cache) > 600:
-                        self._review_cache.clear()
-                    self._review_cache[(fen_i, depth)] = r
-                except Exception:
-                    results[fen_i] = None
-            if aborted:
+            if not sans:
                 continue
+            boards = [chess.Board()]
+            played_moves: list[chess.Move | None] = []
+            board = chess.Board()
+            for san in sans:
+                try:
+                    mv = board.parse_san(san)
+                except Exception:
+                    mv = None
+                played_moves.append(mv)
+                if mv is not None:
+                    board.push(mv)
+                boards.append(board.copy())
+            n = len(sans)
+            results: dict[int, EngineAnalysisResult | None] = {}
+            published: set[int] = set()
+            with self.review_lock:
+                already = {i for i, r in self._review_rows_by_index.items()
+                           if i <= n and r.get("move") == sans[i - 1]}
 
-            rows: list[dict[str, Any]] = []
-            prev_cp = score_to_white_cp(results.get(initial_fen))
-            for i, san in enumerate(sans, start=1):
-                curr = results.get(fens[i - 1]) if i - 1 < len(fens) else None
-                curr_cp = score_to_white_cp(curr)
-                moved_by_white = i % 2 == 1
-                q = classify_move(prev_cp, curr_cp, moved_by_white) if curr_cp is not None and prev_cp is not None else "?"
-                rows.append({
-                    "index": i,
-                    "move": san,
-                    "side": "W" if moved_by_white else "B",
-                    "eval": curr.evaluation_text if curr else "--",
-                    "quality": q,
-                })
-                prev_cp = curr_cp
+            def publish_ready() -> None:
+                ready = []
+                for i in range(1, n + 1):
+                    if i in published or i in already:
+                        continue
+                    # Move i needs the position before it (best move /
+                    # eval) and after it; game-over after needs none.
+                    if (i - 1) in results and (
+                            i in results or boards[i].is_game_over()):
+                        if results.get(i - 1) is None and not boards[i].is_game_over():
+                            continue
+                        ready.append(self._make_review_row(
+                            i, sans[i - 1], boards, played_moves, results))
+                        published.add(i)
+                if ready:
+                    self._publish_review_rows(gen, ready)
 
-            if not self._closing:
-                self.signals.review_result.emit(gen, rows)
+            # Latest positions first: classifying the last move needs
+            # boards[n] + boards[n-1]; the move before needs n-2.
+            # Then backfill earlier positions in order. A newer job
+            # switches us over between searches, but rows published
+            # so far stay published (that was the stuck-pending bug:
+            # aborting discarded everything and emitted nothing).
+            order = [n, n - 1, n - 2] + list(range(0, max(0, n - 2)))
+            seen_pos: set[int] = set()
+            superseded = False
+            for pos in order:
+                if pos in seen_pos or pos < 0 or pos > n:
+                    continue
+                seen_pos.add(pos)
+                if self._closing:
+                    superseded = True
+                    break
+                board_i = boards[pos]
+                if board_i.is_game_over():
+                    results[pos] = None
+                    publish_ready()
+                    continue
+                fen_i = board_i.fen()
+                cached = self._cached_result(fen_i)
+                if cached is not None:
+                    results[pos] = cached
+                    publish_ready()
+                    continue
+                # No analysis-priority wait: engine_lock serializes
+                # searches, and waiting up to 1.5s per position while
+                # analysis ran every move starved classification.
+                try:
+                    cached = self._cached_result(fen_i)
+                    if cached is not None:
+                        results[pos] = cached
+                    else:
+                        r = self._analyse(
+                            board_i, depth=depth, multipv=1, kind="review")
+                        if len(self._review_cache) > 600:
+                            self._review_cache.clear()
+                        self._review_cache[(fen_i, depth)] = r
+                        results[pos] = r
+                except Exception:
+                    results[pos] = None
+                publish_ready()
+                with self._work_lock:
+                    newer = (self._review_pending is not None
+                             and self._review_pending[1] != moves_text)
+                if newer:
+                    # Latest move changed: go classify that instead.
+                    # Backfill resumes in the newer job from cache.
+                    superseded = True
+                    break
+            if not superseded:
+                publish_ready()
+                with self.review_lock:
+                    complete = all(
+                        i in self._review_rows_by_index
+                        for i in range(1, n + 1))
+                if complete:
+                    self._review_completed_text = moves_text
 
     def apply_review_result(self, gen: int, rows: list[dict[str, Any]]) -> None:
-        if self._closing or gen != self.review_generation:
+        if self._closing:
             return
-        self.review_rows = rows
+        # Incremental snapshots may have gaps (latest classified,
+        # earlier backfill pending): merge by ply, never shrink.
+        tokens = parse_moves_text(self.state.moves_text or "")
+        with self.review_lock:
+            for row in rows:
+                i = int(row.get("index") or 0)
+                if 1 <= i <= len(tokens) and row.get("move") == tokens[i - 1]:
+                    self._review_rows_by_index[i] = row
+            self.review_rows = [self._review_rows_by_index[i]
+                                for i in sorted(self._review_rows_by_index)]
+            rows = list(self.review_rows)
+        self._review_applied_gen = max(self._review_applied_gen, gen)
         user_side = self.effective_user_side()
-        self.table.setRowCount(len(rows))
-        for j, row in enumerate(rows):
+        self.table.setRowCount(max(len(tokens),
+                                   max((r["index"] for r in rows), default=0)))
+        for row in rows:
+            j = int(row["index"]) - 1
             self.table.setRowHeight(j, 30)
             num = str((row["index"] + 1) // 2) + ("." if row["index"] % 2 == 1 else "...")
             vals = [num, move_with_icon(row["move"], row["side"]),
@@ -1594,9 +1911,9 @@ class MainWindow(QMainWindow):
         game_over = self._game_over_info()
         if game_over is not None:
             self._show_game_over(game_over)
-        else:
+        elif tokens and len(rows) >= len(tokens):
             self.status.setText(f"Review ready ({len(rows)} moves)")
-        self.append_log(f"Review ready: {len(rows)} moves classified")
+            self.append_log(f"Review ready: {len(rows)} moves classified")
 
     # ------------------------------------------------ post-game review API
     # Called from HTTP handler threads. Engine access is serialized with
@@ -1613,11 +1930,11 @@ class MainWindow(QMainWindow):
         if board.is_game_over():
             return None
         try:
-            with self.engine_lock:
-                cached = self._review_cache.get((fen, depth))
-                if cached is not None:
-                    return cached
-                result = self.engine.analyse_position(board, depth=depth, multipv=1)
+            cached = self._review_cache.get((fen, depth))
+            if cached is not None:
+                return cached
+            result = self._analyse(board, depth=depth, multipv=1,
+                                   kind="review")
         except Exception:
             return None
         if len(self._review_cache) > 600:
@@ -1767,6 +2084,237 @@ class MainWindow(QMainWindow):
             "missed-capture": "ইঙ্গিত: প্রতিপক্ষের কোন piece অরক্ষিত আছে, সেটা খুঁজুন।",
         }.get(category, "ইঙ্গিত: সব check, capture আর threat একে একে পরীক্ষা করুন।")
 
+    # ------------------------------------------------ Learning Mode data
+    _PIECE_BN = {chess.KING: "রাজা", chess.QUEEN: "মন্ত্রী",
+                 chess.ROOK: "নৌকা", chess.BISHOP: "গজ",
+                 chess.KNIGHT: "ঘোড়া", chess.PAWN: "প্যাদা"}
+    _GOOD_LABELS = ("Brilliant", "Great", "Best", "Excellent", "Good", "Book")
+    _BAD_LABELS = ("Mistake", "Miss", "Blunder")
+
+    def _cached_result(self, fen: str) -> EngineAnalysisResult | None:
+        """Best cached analysis for a fen at any depth (review worker
+        caches at the UI depth, learning asks at depth 8)."""
+        best: EngineAnalysisResult | None = None
+        best_depth = -1
+        for (cached_fen, depth), result in list(self._review_cache.items()):
+            if cached_fen == fen and depth > best_depth:
+                best, best_depth = result, depth
+        return best
+
+    def _hint_for_best(self, board: chess.Board,
+                       best_uci: str) -> tuple[str, str]:
+        """(Bangla hint without naming the move, Bangla piece name)."""
+        try:
+            move = chess.Move.from_uci(best_uci)
+            piece = board.piece_at(move.from_square)
+        except Exception:
+            return "সব check, capture আর threat একে একে পরীক্ষা করো।", ""
+        if piece is None or move not in board.legal_moves:
+            return "সব check, capture আর threat একে একে পরীক্ষা করো।", ""
+        piece_bn = self._PIECE_BN.get(piece.piece_type, "")
+        after = board.copy()
+        after.push(move)
+        if board.is_castling(move):
+            return "রাজাকে নিরাপদ জায়গায় নেওয়ার সময় হয়েছে।", piece_bn
+        if move.promotion:
+            return "প্যাদাটাকে শেষ সারিতে পৌঁছে বড় piece বানাও।", piece_bn
+        if after.is_checkmate():
+            return "প্রতিপক্ষের রাজা আটকে আছে — শেষ আঘাতটা খুঁজো।", piece_bn
+        if after.is_check():
+            return f"{piece_bn} দিয়ে check দেওয়ার সুযোগ আছে, রাজার পালানোর ঘরগুলো দেখো।", piece_bn
+        victim = board.piece_at(move.to_square)
+        if victim is not None:
+            if victim.piece_type == chess.PAWN:
+                return f"{piece_bn} দিয়ে একটা প্যাদা ফ্রি পাওয়া যাচ্ছে কিনা দেখো।", piece_bn
+            return f"প্রতিপক্ষের একটা piece অরক্ষিত আছে — {piece_bn} দিয়ে সেটা ধরো।", piece_bn
+        if piece.piece_type in (chess.KNIGHT, chess.BISHOP) \
+                and chess.square_rank(move.from_square) in (0, 7):
+            return f"পেছনে পড়ে থাকা {piece_bn}-টাকে খেলায় আনো, মাঝখানের দিকে।", piece_bn
+        if piece.piece_type == chess.PAWN \
+                and chess.square_file(move.to_square) in (3, 4):
+            return "মাঝখান দখল করার প্যাদা চালটা খুঁজো।", piece_bn
+        # Attack: best move creates a threat on an opponent piece.
+        opp = chess.BLACK if board.turn == chess.WHITE else chess.WHITE
+        for sq in after.attacks(move.to_square):
+            target = after.piece_at(sq)
+            if target is not None and target.color == opp \
+                    and target.piece_type != chess.PAWN:
+                return f"{piece_bn} দিয়ে প্রতিপক্ষের piece-কে আক্রমণ করার চাল আছে।", piece_bn
+        if piece.piece_type == chess.KING:
+            return "রাজার নিরাপত্তা আগে — রাজাকে সুরক্ষিত জায়গায় রাখো।", piece_bn
+        return f"{piece_bn}-এর সবচেয়ে সক্রিয় জায়গাটা খুঁজো, যেখান থেকে সে বেশি ঘর নিয়ন্ত্রণ করে।", piece_bn
+
+    def _learning_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Learning feedback built ONLY from already-classified review
+        rows + the last analysis result. This runs on an HTTP thread
+        on every overlay poll: it must never run engine searches or
+        take engine_lock (that starved current analysis + review and
+        froze everything in long games). Unclassified latest moves
+        are reported as pending instead of being computed here."""
+        user_side = self.effective_user_side()
+        tokens = parse_moves_text(self.state.moves_text or "")
+        ply = int(payload.get("ply") or self.state.ply or len(tokens))
+        rows = list(self.review_rows)
+        by_index = {int(r.get("index") or 0): r for r in rows}
+        base: dict[str, Any] = {
+            "ply": ply, "userSide": user_side, "lastUserMove": None,
+            "lastMove": None, "opponentMistakes": 0, "moves": [],
+            "streak": 0, "mistakes": 0, "hintText": "", "hintPiece": "",
+            "classifiedPly": 0,
+            "pendingPly": 1 if tokens else None,
+        }
+        # Hint from the payload's existing best move (no search here),
+        # only on the user's own turn.
+        try:
+            board_now = chess.Board(str(payload.get("fen") or self.state.fen))
+            if (board_now.turn == chess.WHITE) == (user_side == "W") \
+                    and not board_now.is_game_over():
+                hint_text, hint_piece = self._hint_for_best(
+                    board_now, str(payload.get("bestUci") or ""))
+                base["hintText"], base["hintPiece"] = hint_text, hint_piece
+        except Exception:
+            pass
+        if not tokens:
+            return base
+
+        # Fast path: classify the last two moves from cached results
+        # only (previous-position best/eval + current analysis, both
+        # already in _review_cache). No engine search here; this just
+        # avoids waiting for the review worker's next emit.
+        try:
+            boards = [chess.Board()]
+            played: list[chess.Move | None] = []
+            b = chess.Board()
+            for san in tokens:
+                try:
+                    mv = b.parse_san(san)
+                except Exception:
+                    mv = None
+                played.append(mv)
+                if mv is not None:
+                    b.push(mv)
+                boards.append(b.copy())
+            results: dict[int, EngineAnalysisResult | None] = {}
+            fresh: list[dict[str, Any]] = []
+            for i in range(max(1, len(tokens) - 1), len(tokens) + 1):
+                if i in by_index and by_index[i].get("move") == tokens[i - 1]:
+                    continue
+                for pos in (i - 1, i):
+                    if pos not in results:
+                        results[pos] = (None if boards[pos].is_game_over()
+                                        else self._cached_result(boards[pos].fen()))
+                if results.get(i - 1) is None and not boards[i].is_game_over():
+                    continue
+                if results.get(i) is None and not boards[i].is_game_over():
+                    continue
+                row = self._make_review_row(
+                    i, tokens[i - 1], boards, played, results)
+                by_index[i] = row
+                fresh.append(row)
+            if fresh:
+                with self.review_lock:
+                    for row in fresh:
+                        self._review_rows_by_index[int(row["index"])] = row
+                    self.review_rows = [
+                        self._review_rows_by_index[k]
+                        for k in sorted(self._review_rows_by_index)]
+        except Exception:
+            pass
+
+        move_list: list[dict[str, Any]] = []
+        classified: list[dict[str, Any]] = []
+        for i, san in enumerate(tokens, start=1):
+            side = "W" if i % 2 == 1 else "B"
+            row = by_index.get(i)
+            label = None
+            if row is not None and row.get("move") == san:
+                label = row.get("label") or row.get("quality")
+                if label in ("?", "Unknown"):
+                    label = None
+            move_list.append({
+                "ply": i, "moveNo": (i + 1) // 2,
+                "side": "user" if side == user_side else "opponent",
+                "san": san, "quality": label})
+            if label is not None and row is not None:
+                classified.append(row)
+        # classifiedPly = highest classified ply (latest-first
+        # review may leave earlier gaps backfilling; the verdict for
+        # the last move must not wait for those). pendingPly = first
+        # unclassified ply, pendingSince = when it was first seen.
+        classified_ply = max(
+            (e["ply"] for e in move_list if e["quality"] is not None),
+            default=0)
+        first_pending = next(
+            (e["ply"] for e in move_list if e["quality"] is None), None)
+        base["moves"] = move_list
+        base["classifiedPly"] = classified_ply
+        base["latestClassifiedPly"] = classified_ply
+        base["pendingPly"] = first_pending
+        if first_pending is None:
+            self._pending_since.clear()
+            base["pendingSince"] = None
+        else:
+            since = self._pending_since.setdefault(first_pending, time.time())
+            base["pendingSince"] = since
+
+        def entry_of(row: dict[str, Any]) -> dict[str, Any]:
+            return {
+                "ply": int(row.get("index") or 0),
+                "san": row.get("move") or "",
+                "quality": row.get("label") or row.get("quality"),
+                "explanation": row.get("explanation") or "",
+                "bestMove": row.get("bestMove") or "",
+                "bestUci": row.get("bestUci") or "",
+                "cpLoss": int(row.get("cpLoss") or 0),
+            }
+
+        user_rows = [r for r in classified if r.get("side") == user_side]
+        opp_rows = [r for r in classified if r.get("side") != user_side]
+        if classified:
+            last = classified[-1]
+            entry = entry_of(last)
+            if last.get("side") != user_side and \
+                    entry["quality"] in self._BAD_LABELS:
+                entry = dict(entry)
+                entry["explanation"] = (
+                    "প্রতিপক্ষ ভুল করেছে — সুযোগটা কাজে লাগাও! "
+                    + str(entry["explanation"]))
+            base["lastMove"] = {
+                "side": "user" if last.get("side") == user_side else "opponent",
+                **entry}
+        if user_rows:
+            base["lastUserMove"] = entry_of(user_rows[-1])
+        streak = 0
+        for row in reversed(user_rows):
+            if (row.get("label") or row.get("quality")) in self._GOOD_LABELS:
+                streak += 1
+            else:
+                break
+        base["streak"] = streak
+        base["mistakes"] = sum(
+            1 for r in user_rows
+            if (r.get("label") or r.get("quality")) in self._BAD_LABELS)
+        base["opponentMistakes"] = sum(
+            1 for r in opp_rows
+            if (r.get("label") or r.get("quality")) in self._BAD_LABELS)
+        return base
+
+    def api_analysis(self) -> dict[str, Any]:
+        payload = dict(self._last_analysis_payload)
+        try:
+            payload["learning"] = self._learning_payload(payload)
+        except Exception:
+            payload.setdefault("learning", {
+                "ply": int(payload.get("ply") or 0),
+                "userSide": self.effective_user_side(),
+                "lastUserMove": None, "lastMove": None,
+                "opponentMistakes": 0, "moves": [],
+                "streak": 0, "mistakes": 0,
+                "hintText": "", "hintPiece": "",
+                "classifiedPly": 0, "pendingPly": None,
+            })
+        return payload
+
     @staticmethod
     def _moves_text(sans: list[str]) -> str:
         parts = []
@@ -1804,6 +2352,127 @@ class MainWindow(QMainWindow):
         return bool(capture_sac or cheapest <= values[piece.piece_type]) \
             and (not defenders or cheapest < values[piece.piece_type])
 
+    @staticmethod
+    def _mate_white(result: EngineAnalysisResult | None,
+                    board: chess.Board) -> tuple[int, int] | None:
+        """(sign, distance): sign +1 White mates, -1 Black mates."""
+        if board.is_checkmate():
+            return (-1, 0) if board.turn == chess.WHITE else (1, 0)
+        if result is not None and result.best_line is not None \
+                and result.best_line.mate:
+            mate = result.best_line.mate
+            return (1, mate) if mate > 0 else (-1, -mate)
+        return None
+
+    @classmethod
+    def _effective_cp_loss(cls, *, cp_before: int, cp_after: int,
+                           moved_by_white: bool,
+                           result_before: EngineAnalysisResult | None,
+                           result_after: EngineAnalysisResult | None,
+                           board_before: chess.Board,
+                           board_after: chess.Board) -> int:
+        """Mate-aware cp loss. Capped cp alone labels every move of a
+        forced-mate sequence Blunder (mate score jumps); this does not."""
+        if board_after.is_checkmate():
+            return 0
+        sign = 1 if moved_by_white else -1
+        raw = (cp_before - cp_after) if moved_by_white else (cp_after - cp_before)
+        capped = min(1500, max(0, raw))
+        mate_b = cls._mate_white(result_before, board_before)
+        mate_a = cls._mate_white(result_after, board_after)
+        for_b = mate_b is not None and mate_b[0] == sign
+        for_a = mate_a is not None and mate_a[0] == sign
+        against_b = mate_b is not None and mate_b[0] == -sign
+        against_a = mate_a is not None and mate_a[0] == -sign
+        if for_b and for_a:
+            extra = mate_a[1] - max(0, mate_b[1] - 1)
+            return min(120, max(0, extra) * 30)
+        if against_b and against_a:
+            shortened = mate_b[1] - mate_a[1]
+            return 0 if shortened <= 0 else min(150, shortened * 40)
+        if against_a and not against_b:
+            # Walked into forced mate: blunder unless already crushed.
+            return 1500 if sign * cp_before > -700 else 300
+        if for_b and not for_a:
+            return max(capped, 300)
+        return capped
+
+    @classmethod
+    def _classify_row(cls, *, index: int, san: str,
+                      board_before: chess.Board, board_after: chess.Board,
+                      played: chess.Move | None,
+                      result_before: EngineAnalysisResult | None,
+                      result_after: EngineAnalysisResult | None) -> dict[str, Any]:
+        """Full classification for one move from existing results only."""
+        moved_by_white = board_before.turn == chess.WHITE
+        cp_before = cls._capped_white_cp(result_before, board_before)
+        cp_after = cls._capped_white_cp(result_after, board_after)
+        cp_loss = cls._effective_cp_loss(
+            cp_before=cp_before, cp_after=cp_after,
+            moved_by_white=moved_by_white, result_before=result_before,
+            result_after=result_after, board_before=board_before,
+            board_after=board_after)
+        best_san, best_uci = "", ""
+        if result_before is not None and result_before.best_line is not None:
+            if result_before.best_line.pv_san:
+                best_san = result_before.best_line.pv_san[0]
+            if result_before.best_line.pv_uci:
+                best_uci = result_before.best_line.pv_uci[0]
+        simple = classify_move(cp_before, cp_after, moved_by_white)
+        if board_after.is_checkmate():
+            simple = "Best"
+        elif cp_loss <= 20:
+            simple = "Best"
+        elif cp_loss <= 60 and simple in ("Mistake", "Blunder"):
+            simple = "Good"
+        if played is None:
+            return {"quality": simple, "simpleQuality": simple,
+                    "explanation": "", "bestMove": best_san,
+                    "bestUci": best_uci, "cpLoss": cp_loss,
+                    "category": ""}
+        provisional = simple
+        category, explanation = cls._explain_move(
+            san=san, quality=provisional, cp_loss=cp_loss,
+            best_san=best_san, board_before=board_before,
+            board_after=board_after, played=played,
+            result_before=result_before, result_after=result_after,
+            moved_by_white=moved_by_white)
+        quality = cls._classify_review_move(
+            index=index, cp_loss=cp_loss, cp_before=cp_before,
+            cp_after=cp_after, moved_by_white=moved_by_white,
+            played_uci=played.uci(), best_uci=best_uci, category=category,
+            board_before=board_before, board_after=board_after,
+            played=played)
+        played_best = bool(best_uci) and played.uci() == best_uci
+        if board_after.is_checkmate():
+            category = "checkmate"
+            explanation = f"Checkmate! {san} দিয়ে খেলা শেষ করে দিলে।"
+        elif quality == "Brilliant":
+            category = "brilliant"
+            explanation = (f"অসাধারণ! {san} piece উৎসর্গ করেও position "
+                           f"শক্ত রেখেছে — এটা engine-এর সেরা চাল ছিল।")
+        elif played_best and quality in cls._GOOD_LABELS:
+            explanation = f"দারুণ চাল! {san} engine-এর সেরা চালটাই ছিল।"
+        elif quality == "Great":
+            category = "great"
+            explanation = f"দারুণ চাল! {san} কঠিন position-এ সেরা সিদ্ধান্ত ছিল।"
+        elif quality == "Book":
+            category = "book"
+            explanation = f"{san} opening theory-র চাল, position সমান আছে।"
+        elif quality == "Excellent":
+            category = "excellent"
+            explanation = (f"খুব ভালো চাল। {san} প্রায় সেরা চালের মতোই "
+                           f"ছিল; সেরা ছিল {best_san or '-'}।")
+        elif quality == "Miss":
+            explanation = ("সুযোগটা মিস হয়েছে, তবে position এখনো খারাপ "
+                           f"হয়নি। সঠিক চাল ছিল {best_san or '-'}। "
+                           + explanation)
+        return {"quality": quality, "simpleQuality": simple,
+                "explanation": explanation,
+                "bestMove": "" if played_best else best_san,
+                "bestUci": best_uci, "cpLoss": cp_loss,
+                "category": category}
+
     @classmethod
     def _classify_review_move(cls, *, index: int, cp_loss: int,
                               cp_before: int, cp_after: int,
@@ -1818,6 +2487,8 @@ class MainWindow(QMainWindow):
         cp_after_mover = sign * cp_after
         played_best = bool(best_uci) and played_uci == best_uci
 
+        if board_after.is_checkmate():
+            return "Great" if played_best or cp_before_mover < 300 else "Best"
         if category in ("missed-mate", "missed-capture") \
                 and cp_loss >= 100 and cp_after_mover >= -80:
             return "Miss"
@@ -1906,8 +2577,11 @@ class MainWindow(QMainWindow):
             side = "W" if moved_by_white else "B"
             side_key = "white" if moved_by_white else "black"
             cp_before, cp_after = cps[i - 1], cps[i]
-            loss = (cp_before - cp_after) if moved_by_white else (cp_after - cp_before)
-            cp_loss = min(1500, max(0, loss))
+            cp_loss = self._effective_cp_loss(
+                cp_before=cp_before, cp_after=cp_after,
+                moved_by_white=moved_by_white,
+                result_before=results[i - 1], result_after=results[i],
+                board_before=boards[i - 1], board_after=boards[i])
             provisional = classify_move(cp_before, cp_after, moved_by_white)
             acc = self._move_accuracy(cp_before, cp_after, moved_by_white)
             acc_sum[side_key] += acc
@@ -2264,8 +2938,8 @@ class MainWindow(QMainWindow):
         if not self.engine.is_running:
             return {"ok": False, "error": "Engine not ready yet... (wait)"}
         try:
-            with self.engine_lock:
-                result = self.engine.analyse_position(board, depth=12, multipv=3)
+            result = self._analyse(board, depth=12, multipv=3,
+                                   kind="analysis")
         except Exception as exc:
             return {"ok": False, "error": f"Hint পাওয়া যায়নি: {exc}"}
         best = result.best_line
