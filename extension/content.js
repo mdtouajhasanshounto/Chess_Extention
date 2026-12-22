@@ -597,12 +597,56 @@
     } catch {}
     return '♙';
   }
-  function evalBarHtml(whiteCp) {
-    const cp = Math.max(-1500, Math.min(1500, whiteCp || 0));
-    const whiteShare = 1 / (1 + Math.exp(-0.00368208 * cp));
-    const blackPct = Math.round((1 - whiteShare) * 100);
-    return `<div class="evalbar"><div class="evalbar-black" style="width:${blackPct}%"></div>` +
-      `<div class="evalbar-mark" style="left:${blackPct}%"></div></div>`;
+  // Win probability from White-perspective centipawns (Lichess sigmoid).
+  // Mate scores are 100/0; no eval yet returns null (-> grey 50/50).
+  function winProbability(whiteCp, evalText) {
+    const t = String(evalText || '').trim();
+    if (/^-?M\d+$/.test(t)) return t.startsWith('-') ? 0 : 100;
+    if (typeof whiteCp !== 'number' || !isFinite(whiteCp)) return null;
+    const cp = Math.max(-1500, Math.min(1500, whiteCp));
+    return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+  }
+  // Horizontal bar: left = তুমি, right = প্রতিপক্ষ. Segment colours follow
+  // the actual piece colours (cream = White side, black = Black side).
+  function winProbBarHtml(whiteCp, evalText, userWhite) {
+    const wp = winProbability(whiteCp, evalText);
+    const userPct = wp == null ? 50 : Math.round(userWhite ? wp : 100 - wp);
+    const oppPct = 100 - userPct;
+    const userCls = userWhite ? 'seg-white' : 'seg-black';
+    const oppCls = userWhite ? 'seg-black' : 'seg-white';
+    const grey = wp == null ? ' winprob-grey' : '';
+    return `<div class="winprob${grey}">` +
+      `<div class="winprob-labels"><span class="wp-user">তুমি ${userPct}%</span>` +
+      `<span class="wp-title">জেতার সম্ভাবনা</span>` +
+      `<span class="wp-opp">প্রতিপক্ষ ${oppPct}%</span></div>` +
+      `<div class="winprob-track"><div class="winprob-seg ${userCls}" style="width:${userPct}%"></div>` +
+      `<div class="winprob-seg ${oppCls}" style="width:${oppPct}%"></div></div></div>`;
+  }
+  // Coach card bar is persistent DOM (not innerHTML) so the width
+  // transition animates smoothly between moves.
+  function updateCoachWinProb(whiteCp, evalText, userWhite) {
+    const ui = getUI();
+    if (!ui) return;
+    const wrap = ui.getElementById('coachWinProb');
+    if (!wrap) return;
+    const wp = winProbability(whiteCp, evalText);
+    const userPct = wp == null ? 50 : Math.round(userWhite ? wp : 100 - wp);
+    const oppPct = 100 - userPct;
+    wrap.classList.toggle('winprob-grey', wp == null);
+    const userSeg = ui.getElementById('coachWpUserSeg');
+    const oppSeg = ui.getElementById('coachWpOppSeg');
+    if (userSeg) {
+      userSeg.style.width = userPct + '%';
+      userSeg.className = 'winprob-seg ' + (userWhite ? 'seg-white' : 'seg-black');
+    }
+    if (oppSeg) {
+      oppSeg.style.width = oppPct + '%';
+      oppSeg.className = 'winprob-seg ' + (userWhite ? 'seg-black' : 'seg-white');
+    }
+    const ul = ui.getElementById('coachWpUserLabel');
+    const ol = ui.getElementById('coachWpOppLabel');
+    if (ul) ul.textContent = `তুমি ${userPct}%`;
+    if (ol) ol.textContent = `প্রতিপক্ষ ${oppPct}%`;
   }
   function gameOverBannerHtml(resultText) {
     const low = String(resultText || '').toLowerCase();
@@ -911,6 +955,7 @@
         set0('coachMove', 'Python আবার চালু হলেই হিসাব ফিরবে');
         set0('coachWhy', 'আগের হিসাব মুছে ফেলা হয়েছে — পুরোনো রায় দেখানো হবে না।');
         if (better0) better0.style.display = 'none';
+        updateCoachWinProb(null, '', getOrientation() !== 'black');
         clearBoardArrow();
       }
       return;
@@ -958,6 +1003,13 @@
         side: isOpponent ? 'opponent' : 'user',
         explanation: '', bestMove: '', bestUci: '', fallback: true };
       confirmed = true;
+    }
+    // Win-probability bar: only from analysis of the CURRENT ply,
+    // otherwise grey 50/50 (never a stale position's chances).
+    if (typeof data.ply === 'number' && data.ply === ply) {
+      updateCoachWinProb(data.whiteCp, data.evalText, userWhite);
+    } else {
+      updateCoachWinProb(null, '', userWhite);
     }
     const pending = ply > 0 && !confirmed;
     // Classification (list colours/streak) may still lag behind a
@@ -1219,12 +1271,25 @@
         color: #f6ead6; min-width: 92px;
       }
       .eval-text { color: #b7a68c; font-size: 11px; }
-      .evalbar {
-        position: relative; height: 10px; border-radius: 5px;
-        background: #fff8ec; overflow: hidden; margin: 3px 0 7px;
+      .winprob { margin: 2px 0 9px; }
+      .winprob-labels {
+        display: flex; justify-content: space-between; align-items: baseline;
+        font-size: 10.5px; font-weight: 900; color: #f6ead6; margin-bottom: 3px;
       }
-      .evalbar-black { position: absolute; left: 0; top: 0; bottom: 0; background: #000; }
-      .evalbar-mark { position: absolute; top: 0; bottom: 0; width: 3px; background: #ff5a26; }
+      .winprob-labels .wp-title {
+        font-size: 8.5px; letter-spacing: .6px; color: #8a7a63; font-weight: 800;
+      }
+      .winprob-labels .wp-user { color: #ffb38a; }
+      .winprob-labels .wp-opp { color: #a8d0f5; }
+      .winprob-track {
+        display: flex; height: 10px; border-radius: 5px; overflow: hidden;
+        border: 1px solid #3a2f24; background: #2b231c;
+      }
+      .winprob-seg { height: 100%; transition: width .6s ease; }
+      .winprob-seg.seg-white { background: #f6ead6; }
+      .winprob-seg.seg-black { background: #050403; }
+      .winprob-grey .winprob-seg { background: #5a4f47 !important; }
+      .winprob-grey .wp-user, .winprob-grey .wp-opp { color: #8a7a63; }
       .best-label {
         font-family: Consolas, monospace; font-size: 9px; letter-spacing: 2px;
         color: #b7a68c; font-weight: 700;
@@ -1322,9 +1387,14 @@
         border-color: #4a90d9; color: #a8d0f5;
         background: rgba(74,144,217,.16);
       }
-      #coachMain { border-left: 5px solid #7ac74f; padding-left: 9px; }
-      #coachMain.side-opp { border-left-color: #4a90d9; }
-      #coachMain.side-user { border-left-color: #ff5a26; }
+      #coachMain { }
+      .coach-mini-btns { display: flex; gap: 6px; margin-top: 7px; }
+      .coach-mini-btns button {
+        flex: 1; border: 1px solid #3a2f24; border-radius: 8px;
+        background: #241b12; color: #ffb38a; padding: 5px 2px;
+        font-size: 10.5px; font-weight: 800; cursor: pointer; white-space: nowrap;
+      }
+      .coach-mini-btns button:hover { background: #2b231c; }
       .coach-list-wrap { margin-bottom: 10px; }
       .coach-list-head, .coach-list-row {
         display: grid; grid-template-columns: 24px 1fr 1fr; gap: 5px;
@@ -1434,6 +1504,7 @@
       @media (prefers-reduced-motion: reduce) {
         .panel.learning #coachCard, .coach-badge.pop,
         .coach-chip.latest { animation: none; }
+        .winprob-seg { transition: none; }
       }
       .minimized .body { display: none; }
       .minimized { width: 200px; }
@@ -1473,6 +1544,10 @@
           </div>
           <div id="coachGameOver"></div>
           <div id="coachMain">
+            <div class="winprob winprob-grey" id="coachWinProb">
+              <div class="winprob-labels"><span class="wp-user" id="coachWpUserLabel">তুমি 50%</span><span class="wp-title">জেতার সম্ভাবনা</span><span class="wp-opp" id="coachWpOppLabel">প্রতিপক্ষ 50%</span></div>
+              <div class="winprob-track"><div class="winprob-seg seg-white" id="coachWpUserSeg" style="width:50%"></div><div class="winprob-seg seg-black" id="coachWpOppSeg" style="width:50%"></div></div>
+            </div>
             <div class="coach-score">
               <span>🔥 Streak <b id="coachStreak">0</b></span>
               <span>তোমার ভুল <b id="coachMistakes">0</b></span>
@@ -1492,6 +1567,10 @@
             <div class="coach-btns">
               <button class="coach-hint-btn" id="coachHintBtn">💡 Hint</button>
               <button class="coach-off-btn" id="learningOffBtn">Learning বন্ধ</button>
+            </div>
+            <div class="coach-mini-btns">
+              <button id="coachDashboardBtn" title="SHANTO CHESS AI Dashboard">📊 Dashboard</button>
+              <button id="coachReviewBtn" title="Game Review + Puzzle">🔍 Review</button>
             </div>
           </div>
         </div>
@@ -1595,6 +1674,10 @@
       setLearningMode(false);
     });
     panel.querySelector('#coachHintBtn').addEventListener('click', () => coachHint());
+    panel.querySelector('#coachReviewBtn').addEventListener('click', openReview);
+    panel.querySelector('#coachDashboardBtn').addEventListener('click', () => {
+      try { window.open(chrome.runtime.getURL('app.html'), '_blank'); } catch {}
+    });
     // Click/hold scroll for the coach move list (mouse wheel is broken).
     const wireListScroll = (btn, dir) => {
       if (!btn) return;
@@ -2151,7 +2234,7 @@
       analysisBox.innerHTML =
         `<div class="eval-row"><span class="eval-num">${escapeHtml(py.evalText || '--')}</span>` +
         `<span class="eval-text">${evalText}</span></div>` +
-        evalBarHtml(whiteCp) +
+        winProbBarHtml(whiteCp, py.evalText, getOrientation() !== 'black') +
         `<div class="best-label">BEST MOVE · ${py.turn === 'B' ? 'BLACK' : 'WHITE'} TURN</div>` +
         `<div class="best-row"><span class="best-icon">${pieceIconSan(py.bestMove, py.turn !== 'B')}</span>` +
         `<span class="best-move">${escapeHtml(py.bestMove)}</span></div>` +
@@ -2183,7 +2266,8 @@
     }
     if (!STATE.engineReady && !manual) return;
     analysisBox.innerHTML = '<div class="eval-row"><span class="eval-num">…</span>' +
-      '<span class="eval-text">Analyzing (Stockfish)…</span></div>' + evalBarHtml(0);
+      '<span class="eval-text">Analyzing (Stockfish)…</span></div>' +
+      winProbBarHtml(null, '', getOrientation() !== 'black');
 
     try {
       const result = await analyzeFen(fenToAnalyze, manual ? 12 : 10);
@@ -2242,6 +2326,7 @@
 
       STATE.learning.data = {
         ply: moves.length, bestMove: best, bestUci: result.bestmove,
+        whiteCp, evalText: scoreText,
         quality: STATE.lastQuality ? STATE.lastQuality.label : '',
         turn: turn === 'b' ? 'B' : 'W',
       };
@@ -2249,7 +2334,7 @@
       analysisBox.innerHTML =
         `<div class="eval-row"><span class="eval-num">${escapeHtml(scoreText)}</span>` +
         `<span class="eval-text">${evalText}</span></div>` +
-        evalBarHtml(whiteCp) +
+        winProbBarHtml(whiteCp, scoreText, getOrientation() !== 'black') +
         `<div class="best-label">BEST MOVE · ${turnName.toUpperCase()} TURN</div>` +
         `<div class="best-row"><span class="best-icon">${pieceIconUci(result.bestmove, fen)}</span>` +
         `<span class="best-move">${escapeHtml(best)}</span></div>` +

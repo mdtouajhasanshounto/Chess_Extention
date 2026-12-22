@@ -75,13 +75,30 @@ function setStatus(text, kind = '') {
   els.status.textContent = text;
   els.status.className = 'status-bar' + (kind ? ' ' + kind : '');
 }
-async function api(path, body) {
+async function api(path, body, timeoutMs = 20000) {
   const opts = body === undefined
     ? { method: 'GET' }
     : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
-  const res = await fetch(API + path, opts);
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  return res.json();
+  const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(API + path, ctrl ? { ...opts, signal: ctrl.signal } : opts);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new Error('Python উত্তর দিতে দেরি করছে (timeout)');
+    if (e instanceof TypeError || /failed to fetch|network/i.test(String(e && e.message))) throw new Error('Python-এর সঙ্গে যোগাযোগ হলো না — app চালু আছে তো?');
+    throw e;
+  } finally { if (timer) clearTimeout(timer); }
+}
+function setStatusWithRetry(text) {
+  setStatus(text, 'error');
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.className = 'btn'; btn.id = 'reviewRetryBtn';
+  btn.textContent = '↻ আবার চেষ্টা করো';
+  btn.style.marginLeft = '10px';
+  btn.addEventListener('click', loadReview);
+  els.status.appendChild(btn);
 }
 function turnOf(fen) { return String(fen || '').split(' ')[1] === 'b' ? 'b' : 'w'; }
 function fmtAcc(v) {
@@ -323,6 +340,13 @@ els.board.addEventListener('pointerdown', (e) => {
   if (state.selectedSquare && sq !== state.selectedSquare) {
     const cands = state.legalMoves.filter(m => m.from === state.selectedSquare && m.to === sq);
     if (cands.length) { chooseMove(cands, turn); return; }
+    const targetPiece = grid[sq];
+    const ownTarget = targetPiece && ((turn === 'w') === (targetPiece === targetPiece.toUpperCase()));
+    if (!ownTarget) {
+      // legal list not loaded yet: still try the move, Python validates it
+      chooseMove([{ uci: state.selectedSquare + sq, from: state.selectedSquare, to: sq }], turn);
+      return;
+    }
   }
   const piece = grid[sq];
   if (!piece || ((turn === 'w') !== (piece === piece.toUpperCase()))) {
@@ -337,6 +361,7 @@ els.board.addEventListener('pointerdown', (e) => {
 });
 els.board.addEventListener('pointermove', (e) => {
   if (!drag || !drag.img) return;
+  e.preventDefault();
   const dx = e.clientX - drag.startX, dy = e.clientY - drag.startY;
   if (!drag.moved && Math.hypot(dx, dy) < 5) return;
   drag.moved = true;
@@ -349,8 +374,15 @@ els.board.addEventListener('pointerup', (e) => {
   drag = null;
   if (!moved) return; // plain click: selection stays
   const target = squareFromEvent(e);
-  const cands = target
+  let cands = target
     ? state.legalMoves.filter(m => m.from === from && m.to === target) : [];
+  if (!cands.length && target && target !== from) {
+    const grid = parseFenBoard(state.fen);
+    const turn = turnOf(state.fen);
+    const tp = grid[target];
+    const ownTarget = tp && ((turn === 'w') === (tp === tp.toUpperCase()));
+    if (!ownTarget) cands = [{ uci: from + target, from, to: target }];
+  }
   if (cands.length) {
     // glide the dragged piece into the target square, then apply
     const a = squarePos(from), b = squarePos(target);
@@ -449,15 +481,9 @@ function renderSummary() {
   els.skillsWhite.textContent = skill(p.skills?.white);
   els.skillsBlack.textContent = skill(p.skills?.black);
   els.counts.innerHTML = COUNT_ORDER.map(q =>
-    `<div class="count-row"><span class="n">${p.counts?.white?.[q] ?? 0}</span>` +
-    `<span class="count-label">${classIconHtml(q)} ${q}</span>` +
-    `<span class="n">${p.counts?.black?.[q] ?? 0}</span></div>`).join('')
-    .replace(/grid-template/g, '');
-  // counts grid: white | label | black — label centered via CSS order trick:
-  els.counts.querySelectorAll('.count-row').forEach(row => {
-    row.style.gridTemplateColumns = '92px 1fr 92px';
-    row.children[1].style.justifyContent = 'center';
-  });
+    `<div class="count-row"><span class="n n-left">${p.counts?.white?.[q] ?? 0}</span>` +
+    `<span class="count-label">${classIconHtml(q)}<span class="count-name">${q}</span></span>` +
+    `<span class="n n-right">${p.counts?.black?.[q] ?? 0}</span></div>`).join('');
   els.ratingWhite.textContent = p.gameRating?.white ?? '—';
   els.ratingBlack.textContent = p.gameRating?.black ?? '—';
   const phases = [['opening', 'Opening'], ['tactics', 'Tactics'],
@@ -568,7 +594,7 @@ function renderCoach() {
   els.coachEval.textContent = r.evalAfter ?? '—';
   els.coachExplain.innerHTML =
     `${esc(r.explanation || 'এই চাল নিয়ে আলাদা মন্তব্য নেই।')}` +
-    `<br><span style="color:#6d6a65">Eval ${esc(r.evalBefore ?? '—')} → ${esc(r.evalAfter ?? '—')}` +
+    `<br><span style="color:#c2b096">Eval ${esc(r.evalBefore ?? '—')} → ${esc(r.evalAfter ?? '—')}` +
     ` · ক্ষতি ${Math.round(r.cpLoss || 0)} cp` +
     (r.bestMove && r.bestMove !== r.san ? ` · সেরা চাল ছিল <b>${esc(r.bestMove)}</b>` : '') +
     `</span>`;
@@ -822,7 +848,7 @@ async function playMove(move) {
   state.selectedSquare = null;
   if (state.tab === 'puzzle') {
     const pz = currentPuzzle();
-    if (pz && move.uci === pz.solutionUci) {
+    if (pz && String(move.uci).slice(0, 4) === String(pz.solutionUci).slice(0, 4)) {
       state.puzzleDone = true;
       if (!state.puzzleSolutionShown) clearArrows();
       if (!state.puzzleSolved.has(pz.id)) {
@@ -833,7 +859,7 @@ async function playMove(move) {
         }
       }
       const res = await api('/api/move', { fen: state.fen, from: move.from, to: move.to,
-        promotion: move.uci[4] || undefined }).catch(() => null);
+        promotion: pz.solutionUci[4] || move.uci[4] || undefined }).catch(() => null);
       if (res?.ok) { state.fen = res.fen; state.lastMove = { from: move.from, to: move.to }; }
       state.legalMoves = [];
       if (state.puzzleSolutionShown) playSanSound(pz.solutionSan);
@@ -858,7 +884,7 @@ async function playMove(move) {
   try {
     const res = await api('/api/move', { fen: state.fen, from: move.from, to: move.to,
       promotion: move.uci[4] || undefined });
-    if (!res.ok) { setStatus('চালটা হলো না: ' + (res.error || 'অজানা error'), 'error'); return; }
+    if (!res.ok) { els.message.textContent = '❌ ওই চালটা হয় না — অন্য চাল দাও'; setStatus('চালটা হলো না: ' + (res.error || 'অজানা error'), 'error'); return; }
     state.fen = res.fen;
     state.lastMove = { from: move.from, to: move.to };
     state.checkSquare = checkSquareFor(res.fen, res.san);
@@ -916,7 +942,7 @@ els.hint.addEventListener('click', async () => {
     const line = data.lines?.[0]?.pv || '';
     showHint(els.hintPanel,
       `💡 সেরা চাল: <span class="best">${esc(data.bestMove)}</span> · Eval <b>${esc(data.evalText)}</b>` +
-      (line ? `<br><span style="color:#8a8681">Line: ${esc(line)}</span>` : ''));
+      (line ? `<br><span style="color:#c2b096">Line: ${esc(line)}</span>` : ''));
     renderBoard();
   } catch {
     setStatus('Hint পাওয়া গেল না — Python app চালু আছে তো?', 'error');
@@ -970,14 +996,27 @@ function applyPayload(payload) {
   applyReplay(null);
 }
 async function loadReview() {
-  setStatus('⏳ Analysis লোড হচ্ছে…');
+  const gameId = new URLSearchParams(window.location.search).get('game');
+  setStatus(gameId ? '⏳ Save করা game লোড হচ্ছে… (ধাপ ১/২: archive থেকে আনা)' : '⏳ Analysis লোড হচ্ছে…');
   try {
-    const data = await api('/api/review');
+    if (gameId) {
+      const saved = await api('/api/games/' + encodeURIComponent(gameId), undefined, 15000);
+      const savedPgn = saved.pgn || (saved.game && saved.game.pgn);
+      if (!saved.ok) throw new Error(saved.error || 'Save করা game-টা পাওয়া গেল না (id ' + gameId + ')');
+      if (!savedPgn) throw new Error('এই game-এর PGN save নেই — Games page থেকে আবার import করে দেখো');
+      setStatus('⏳ Game পাওয়া গেছে, engine analysis হচ্ছে… (ধাপ ২/২, একটু সময় লাগতে পারে)');
+      const data = await api('/api/pgn', { pgn: savedPgn }, 90000);
+      if (!data.ok) throw new Error(data.error || 'Game analysis হলো না');
+      applyPayload(data);
+      setStatus('✅ Save করা game-এর Review তৈরি — Start Review চাপো, নিজে খেলো, puzzle solve করো', 'ok');
+      return;
+    }
+    const data = await api('/api/review', undefined, 90000);
     if (!data.ok) throw new Error(data.error || 'এখনো কোনো game review তৈরি হয়নি');
     applyPayload(data);
     setStatus('✅ Review তৈরি — Start Review চাপো, নিজে খেলো, puzzle solve করো', 'ok');
   } catch (e) {
-    setStatus('⚠ ' + e.message + ' — Python app চালু করে আবার লোড চাপো, অথবা PGN tab-এ paste করে analysis করো।', 'error');
+    setStatusWithRetry('⚠ Review খুলল না: ' + e.message + ' — Python app চালু করে আবার চেষ্টা করো, অথবা PGN tab-এ paste করো।');
     els.coachSummary.textContent = 'Review পাওয়া যায়নি। Python app চালু আছে কিনা দেখো, অথবা PGN tab-এ PGN paste করে offline analysis করো।';
     renderBoard();
   }

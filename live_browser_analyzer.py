@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import math
+import os
 import re
+import sqlite3
 import sys
+import traceback
 import threading
 import time
+from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlparse
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -42,6 +48,52 @@ def _bootstrap_chess_project() -> Path:
     return fallback
 
 CHESS_PROJECT_ROOT = _bootstrap_chess_project()
+
+# --- crash safety: never let a slot/handler exception kill the GUI ---
+ERROR_LOG_PATH = Path(__file__).resolve().parent / "chess_ai_error.log"
+_error_log_lock = threading.Lock()
+
+def log_error(context: str, exc: BaseException | None = None) -> None:
+    """Append traceback to chess_ai_error.log beside this script."""
+    try:
+        with _error_log_lock:
+            with open(ERROR_LOG_PATH, "a", encoding="utf-8") as fh:
+                fh.write(f"\n[{datetime.now().isoformat(timespec='seconds')}] {context}\n")
+                if exc is not None:
+                    fh.write("".join(traceback.format_exception(
+                        type(exc), exc, exc.__traceback__)))
+    except Exception:
+        pass
+
+def safe_slot(fn):
+    """Wrap a Qt slot: log + status message instead of crashing."""
+    def wrapper(self, *args, **kwargs):
+        try:
+            return fn(self, *args, **kwargs)
+        except Exception as exc:  # noqa: BLE001 - GUI must survive
+            log_error(f"slot {fn.__name__}", exc)
+            try:
+                self.status.setText(
+                    f"সমস্যা হয়েছে ({fn.__name__}) — chess_ai_error.log দেখো")
+            except Exception:
+                pass
+            return None
+    wrapper.__name__ = fn.__name__
+    return wrapper
+
+def _install_excepthooks() -> None:
+    prev = sys.excepthook
+    def hook(exc_type, exc, tb):
+        log_error("uncaught", exc)
+        try:
+            prev(exc_type, exc, tb)
+        except Exception:
+            pass
+    sys.excepthook = hook
+    def thread_hook(args):
+        log_error(f"thread {args.thread.name if args.thread else '?'}",
+                  args.exc_value)
+    threading.excepthook = thread_hook
 
 from PySide6.QtCore import Qt, QObject, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter
@@ -435,12 +487,806 @@ class BrowserState:
     game_result: str = ""  # e.g. "You Won! by checkmate" from extension
 
 
+# ------------------------------------------------------------- Game archive
+# SHANTO CHESS AI Phase 1: every finished live game (and imported PGN)
+# is stored in a local SQLite database beside this script, so the web
+# dashboard can list/search/review past games. All DB work is short and
+# lock-guarded; failures are swallowed so archiving can never break
+# live analysis, learning mode, or the engine watchdog.
+
+OPENING_TABLE: list[tuple[tuple[str, ...], str, str]] = [
+    (("e4", "c5", "Nf3", "d6", "d4"), "Sicilian Defense", "B50"),
+    (("e4", "c5", "Nf3", "Nc6"), "Sicilian Defense", "B30"),
+    (("e4", "c5", "c3"), "Sicilian Defense: Alapin", "B22"),
+    (("e4", "c5"), "Sicilian Defense", "B20"),
+    (("e4", "e6", "d4", "d5"), "French Defense", "C00"),
+    (("e4", "e6"), "French Defense", "C00"),
+    (("e4", "c6", "d4", "d5"), "Caro-Kann Defense", "B12"),
+    (("e4", "c6"), "Caro-Kann Defense", "B10"),
+    (("e4", "d5"), "Scandinavian Defense", "B01"),
+    (("e4", "d6", "d4", "Nf6", "Nc3", "g6"), "Pirc Defense", "B07"),
+    (("e4", "g6"), "Modern Defense", "B06"),
+    (("e4", "e5", "Nc3", "Nf6", "f4"), "Vienna Gambit", "C29"),
+    (("e4", "e5", "Nc3"), "Vienna Game", "C25"),
+    (("e4", "e5", "Bc4", "Nf6"), "Bishop's Opening", "C24"),
+    (("e4", "e5", "Bc4"), "Bishop's Opening", "C23"),
+    (("e4", "e5", "Nf3", "Nc6", "Bb5", "a6"), "Ruy Lopez", "C60"),
+    (("e4", "e5", "Nf3", "Nc6", "Bb5"), "Ruy Lopez", "C60"),
+    (("e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5"), "Italian Game: Giuoco Piano", "C50"),
+    (("e4", "e5", "Nf3", "Nc6", "Bc4", "Nf6"), "Italian Game: Two Knights", "C55"),
+    (("e4", "e5", "Nf3", "Nc6", "Bc4"), "Italian Game", "C50"),
+    (("e4", "e5", "Nf3", "d6"), "Philidor Defense", "C41"),
+    (("e4", "e5", "Nf3", "Nf6"), "Petrov's Defense", "C42"),
+    (("e4", "e5", "f4"), "King's Gambit", "C30"),
+    (("e4", "e5"), "King's Pawn Opening", "C20"),
+    (("d4", "d5", "c4", "e6"), "Queen's Gambit Declined", "D30"),
+    (("d4", "d5", "c4", "dxc4"), "Queen's Gambit Accepted", "D20"),
+    (("d4", "d5", "c4", "c6"), "Slav Defense", "D10"),
+    (("d4", "d5", "c4"), "Queen's Gambit", "D06"),
+    (("d4", "Nf6", "c4", "g6"), "King's Indian Defense", "E60"),
+    (("d4", "Nf6", "c4", "e6", "Nc3", "Bb4"), "Nimzo-Indian Defense", "E20"),
+    (("d4", "Nf6", "Bf4"), "London System", "D02"),
+    (("d4", "d5", "Bf4"), "London System", "D02"),
+    (("d4", "f5"), "Dutch Defense", "A80"),
+    (("d4", "Nf6"), "Indian Defense", "A45"),
+    (("d4", "d5"), "Queen's Pawn Game", "D00"),
+    (("c4",), "English Opening", "A10"),
+    (("Nf3",), "Reti Opening", "A04"),
+    (("g3",), "King's Fianchetto Opening", "A00"),
+    (("b3",), "Larsen's Opening", "A01"),
+    (("f4",), "Bird's Opening", "A02"),
+]
+
+
+def detect_opening(sans: list[str]) -> tuple[str, str]:
+    """(opening name, ECO) from the first moves; longest prefix wins."""
+    clean = [re.sub(r"[+#?!]+$", "", s) for s in sans[:8]]
+    best: tuple[int, str, str] | None = None
+    for prefix, name, eco in OPENING_TABLE:
+        if len(prefix) <= len(clean) and tuple(clean[:len(prefix)]) == prefix:
+            if best is None or len(prefix) > best[0]:
+                best = (len(prefix), name, eco)
+    if best is None:
+        return "Unknown", ""
+    return best[1], best[2]
+
+
+def _game_fingerprint(moves_key: str, white: str, black: str,
+                      result: str) -> str:
+    raw = f"{moves_key}|{white.strip().lower()}|{black.strip().lower()}|{result}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+class GameArchive:
+    """SQLite store of finished games (Phase 1). Thread-safe, short writes."""
+
+    def __init__(self, db_path: str | Path) -> None:
+        # LAZY: no disk/SQLite work at construction (GUI startup must be
+        # instant; a locked/slow DB previously froze the window before
+        # it even showed). Connection opens on first real use, which is
+        # always a background/HTTP thread or the archive worker.
+        self.db_path = str(db_path)
+        self._lock = threading.Lock()
+        self._conn: sqlite3.Connection | None = None
+        self._init_failed = False
+
+    def _ensure_conn(self) -> sqlite3.Connection | None:
+        if self._conn is not None or self._init_failed:
+            return self._conn
+        with self._lock:
+            if self._conn is not None or self._init_failed:
+                return self._conn
+            try:
+                conn = sqlite3.connect(
+                    self.db_path, check_same_thread=False, timeout=1.0)
+                conn.row_factory = sqlite3.Row
+                conn.execute("PRAGMA busy_timeout=1000")
+                conn.execute("PRAGMA journal_mode=WAL")
+                conn.execute("PRAGMA synchronous=NORMAL")
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS games (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        fingerprint TEXT UNIQUE NOT NULL,
+                        white TEXT, black TEXT, opponent TEXT,
+                        user_side TEXT, result TEXT, date_iso TEXT,
+                        time_control TEXT, opening TEXT, eco TEXT,
+                        moves_count INTEGER, pgn TEXT,
+                        accuracy REAL, source TEXT,
+                        analyzed INTEGER DEFAULT 0, created_at TEXT
+                    )
+                    """)
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS game_moves (
+                        game_id INTEGER NOT NULL,
+                        ply INTEGER NOT NULL,
+                        side TEXT, is_user INTEGER DEFAULT 0,
+                        san TEXT, quality TEXT, category TEXT,
+                        cp_loss INTEGER, phase TEXT,
+                        fen_before TEXT, best_uci TEXT,
+                        best_san TEXT, explanation TEXT,
+                        PRIMARY KEY (game_id, ply)
+                    )
+                    """)
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_game_moves_user"
+                    " ON game_moves(is_user, quality)")
+                # Phase 3+ migration: puzzle fields on existing DBs.
+                existing = {r[1] for r in conn.execute(
+                    "PRAGMA table_info(game_moves)")}
+                for col in ("fen_before", "best_uci", "best_san",
+                            "explanation"):
+                    if col not in existing:
+                        conn.execute(
+                            f"ALTER TABLE game_moves ADD COLUMN {col} TEXT")
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS puzzle_progress (
+                        puzzle_key TEXT PRIMARY KEY,
+                        attempts INTEGER DEFAULT 0,
+                        correct INTEGER DEFAULT 0,
+                        streak INTEGER DEFAULT 0,
+                        due_date TEXT, last_attempt TEXT
+                    )
+                    """)
+                conn.commit()
+                self._conn = conn
+            except Exception as exc:
+                self._init_failed = True
+                self._conn = None
+                log_error("archive db init", exc)
+            return self._conn
+
+    @property
+    def available(self) -> bool:
+        return not self._init_failed
+
+    def save_game(self, *, fingerprint: str, white: str, black: str,
+                  opponent: str, user_side: str, result: str,
+                  date_iso: str, time_control: str, opening: str, eco: str,
+                  moves_count: int, pgn: str, source: str,
+                  accuracy: float | None = None,
+                  analyzed: int = 0) -> tuple[int | None, bool]:
+        """Insert once per fingerprint. Returns (id, inserted?)."""
+        if self._ensure_conn() is None:
+            return None, False
+        now = datetime.now(timezone.utc).isoformat()
+        try:
+            with self._lock:
+                cur = self._conn.execute(
+                    "INSERT OR IGNORE INTO games (fingerprint, white, black,"
+                    " opponent, user_side, result, date_iso, time_control,"
+                    " opening, eco, moves_count, pgn, accuracy, source,"
+                    " analyzed, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (fingerprint, white, black, opponent, user_side, result,
+                     date_iso, time_control, opening, eco, moves_count, pgn,
+                     accuracy, source, analyzed, now))
+                inserted = cur.rowcount > 0
+                if not inserted and (accuracy is not None or analyzed):
+                    self._conn.execute(
+                        "UPDATE games SET accuracy=COALESCE(?, accuracy),"
+                        " analyzed=MAX(analyzed, ?) WHERE fingerprint=?",
+                        (accuracy, analyzed, fingerprint))
+                row = self._conn.execute(
+                    "SELECT id FROM games WHERE fingerprint=?",
+                    (fingerprint,)).fetchone()
+                self._conn.commit()
+                return (int(row["id"]) if row else None), inserted
+        except Exception:
+            return None, False
+
+    def update_accuracy(self, fingerprint: str,
+                        accuracy: float | None) -> None:
+        if accuracy is None or self._ensure_conn() is None:
+            return
+        try:
+            with self._lock:
+                self._conn.execute(
+                    "UPDATE games SET accuracy=?, analyzed=1"
+                    " WHERE fingerprint=?", (accuracy, fingerprint))
+                self._conn.commit()
+        except Exception:
+            pass
+
+    @staticmethod
+    def _row_to_game(row: sqlite3.Row, *, with_pgn: bool = False) -> dict[str, Any]:
+        game = {
+            "id": int(row["id"]),
+            "white": row["white"] or "White",
+            "black": row["black"] or "Black",
+            "opponent": row["opponent"] or "",
+            "userSide": row["user_side"] or "W",
+            "result": row["result"] or "*",
+            "date": row["date_iso"] or "",
+            "timeControl": row["time_control"] or "",
+            "opening": row["opening"] or "Unknown",
+            "eco": row["eco"] or "",
+            "moves": int(row["moves_count"] or 0),
+            "accuracy": row["accuracy"],
+            "source": row["source"] or "",
+            "analyzed": bool(row["analyzed"]),
+        }
+        if with_pgn:
+            game["pgn"] = row["pgn"] or ""
+        return game
+
+    def list_games(self, *, q: str = "", result_filter: str = "all",
+                   color: str = "all", limit: int = 100) -> dict[str, Any]:
+        if self._ensure_conn() is None:
+            return {"ok": False, "error": "Archive database খোলা যায়নি।"}
+        limit = max(1, min(500, int(limit or 100)))
+        clauses: list[str] = []
+        params: list[Any] = []
+        if q.strip():
+            like = f"%{q.strip()}%"
+            clauses.append("(white LIKE ? OR black LIKE ? OR opponent LIKE ?"
+                           " OR opening LIKE ?)")
+            params += [like, like, like, like]
+        if color in ("W", "B"):
+            clauses.append("user_side=?")
+            params.append(color)
+        # win/loss are from the user's perspective.
+        if result_filter == "win":
+            clauses.append("((user_side='W' AND result='1-0')"
+                           " OR (user_side='B' AND result='0-1'))")
+        elif result_filter == "loss":
+            clauses.append("((user_side='W' AND result='0-1')"
+                           " OR (user_side='B' AND result='1-0'))")
+        elif result_filter == "draw":
+            clauses.append("result='1/2-1/2'")
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    f"SELECT * FROM games {where}"
+                    " ORDER BY date_iso DESC, id DESC LIMIT ?",
+                    (*params, limit)).fetchall()
+                agg = self._conn.execute(
+                    "SELECT COUNT(*) AS total,"
+                    " SUM(CASE WHEN (user_side='W' AND result='1-0')"
+                    "  OR (user_side='B' AND result='0-1') THEN 1 ELSE 0 END) AS wins,"
+                    " SUM(CASE WHEN result='1/2-1/2' THEN 1 ELSE 0 END) AS draws,"
+                    " SUM(CASE WHEN (user_side='W' AND result='0-1')"
+                    "  OR (user_side='B' AND result='1-0') THEN 1 ELSE 0 END) AS losses,"
+                    " AVG(accuracy) AS avg_acc FROM games").fetchone()
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+        total = int(agg["total"] or 0)
+        wins = int(agg["wins"] or 0)
+        return {
+            "ok": True,
+            "games": [self._row_to_game(r) for r in rows],
+            "stats": {
+                "total": total,
+                "wins": wins,
+                "draws": int(agg["draws"] or 0),
+                "losses": int(agg["losses"] or 0),
+                "avgAccuracy": (round(float(agg["avg_acc"]), 1)
+                                if agg["avg_acc"] is not None else None),
+                "winRate": round(100.0 * wins / total, 1) if total else None,
+            },
+        }
+
+    def get_game(self, game_id: int) -> dict[str, Any]:
+        if self._ensure_conn() is None:
+            return {"ok": False, "error": "Archive database খোলা যায়নি।"}
+        try:
+            with self._lock:
+                row = self._conn.execute(
+                    "SELECT * FROM games WHERE id=?", (game_id,)).fetchone()
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+        if row is None:
+            return {"ok": False, "error": "Game পাওয়া যায়নি।"}
+        return {"ok": True, "game": self._row_to_game(row, with_pgn=True)}
+
+    def delete_game(self, game_id: int) -> dict[str, Any]:
+        if self._ensure_conn() is None:
+            return {"ok": False, "error": "Archive database খোলা যায়নি।"}
+        try:
+            with self._lock:
+                self._conn.execute(
+                    "DELETE FROM game_moves WHERE game_id=?", (game_id,))
+                self._conn.execute(
+                    "DELETE FROM puzzle_progress WHERE puzzle_key LIKE ?",
+                    (f"{int(game_id)}:%",))
+                cur = self._conn.execute(
+                    "DELETE FROM games WHERE id=?", (game_id,))
+                self._conn.commit()
+                return {"ok": cur.rowcount > 0}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    # ------------------------------------------------ Phase 2: weaknesses
+    WEAKNESS_LABELS = {
+        "hung-piece": "Piece Hanging",
+        "missed-capture": "Missed Free Piece",
+        "missed-mate": "Missed Mate",
+        "allowed-mate": "Allowed Mate",
+    }
+    BAD_QUALITIES = ("Inaccuracy", "Mistake", "Miss", "Blunder")
+    ALL_QUALITIES = ("Brilliant", "Great", "Best", "Excellent", "Good",
+                     "Book", "Inaccuracy", "Mistake", "Miss", "Blunder")
+    _COACH_TIPS = {
+        "hung-piece": "চাল দেওয়ার আগে দেখো তোমার piece-টা কেউ ফ্রি খেতে পারে কিনা।",
+        "missed-capture": "প্রতিপক্ষের অরক্ষিত piece খুঁজে বের করার অভ্যাস করো।",
+        "missed-mate": "Check দেওয়ার সুযোগগুলো আগে খুঁজো, mate হাতছাড়া কোরো না।",
+        "allowed-mate": "নিজের রাজার চারপাশের ঘরগুলো নিরাপদ রাখো, back rank খেয়াল করো।",
+    }
+
+    def find_by_fingerprint(self, fingerprint: str) -> dict[str, Any] | None:
+        if self._ensure_conn() is None:
+            return None
+        try:
+            with self._lock:
+                row = self._conn.execute(
+                    "SELECT * FROM games WHERE fingerprint=?",
+                    (fingerprint,)).fetchone()
+            return self._row_to_game(row, with_pgn=True) if row else None
+        except Exception:
+            return None
+
+    def store_game_moves(self, game_id: int, rows: list[dict[str, Any]],
+                         user_side: str,
+                         accuracy: float | None = None) -> bool:
+        """Replace a game's classified moves (dedupe by game_id)."""
+        if not game_id or not rows or self._ensure_conn() is None:
+            return False
+        try:
+            with self._lock:
+                exists = self._conn.execute(
+                    "SELECT id FROM games WHERE id=?",
+                    (int(game_id),)).fetchone()
+                if exists is None:
+                    return False
+                self._conn.execute(
+                    "DELETE FROM game_moves WHERE game_id=?", (int(game_id),))
+                self._conn.executemany(
+                    "INSERT OR REPLACE INTO game_moves (game_id, ply, side,"
+                    " is_user, san, quality, category, cp_loss, phase,"
+                    " fen_before, best_uci, best_san, explanation)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    [(int(game_id), int(r.get("index") or 0),
+                      str(r.get("side") or ""),
+                      1 if str(r.get("side") or "") == user_side else 0,
+                      str(r.get("san") or ""), str(r.get("quality") or ""),
+                      str(r.get("category") or ""),
+                      int(r.get("cpLoss") or 0),
+                      str(r.get("phase") or
+                          ("opening" if int(r.get("index") or 0) <= 16
+                           else "middlegame")),
+                      str(r.get("fenBefore") or r.get("fen_before") or ""),
+                      str(r.get("bestUci") or r.get("best_uci") or ""),
+                      str(r.get("bestMove") or r.get("best_san") or ""),
+                      str(r.get("explanation") or ""))
+                     for r in rows])
+                self._conn.execute(
+                    "UPDATE games SET analyzed=1,"
+                    " accuracy=COALESCE(?, accuracy) WHERE id=?",
+                    (accuracy, int(game_id)))
+                self._conn.commit()
+                return True
+        except Exception as exc:
+            log_error("store game moves", exc)
+            return False
+
+    @classmethod
+    def _weakness_key_label(cls, category: str, quality: str) -> tuple[str, str]:
+        if category in cls.WEAKNESS_LABELS:
+            return category, cls.WEAKNESS_LABELS[category]
+        return quality.lower(), quality
+
+    def _weakness_data(self) -> dict[str, Any] | None:
+        if self._ensure_conn() is None:
+            return None
+        bad = ",".join("?" * len(self.BAD_QUALITIES))
+        try:
+            with self._lock:
+                total = self._conn.execute(
+                    "SELECT COUNT(*) AS n FROM games").fetchone()["n"]
+                analyzed = self._conn.execute(
+                    "SELECT COUNT(DISTINCT game_id) AS n FROM game_moves"
+                ).fetchone()["n"]
+                weak_rows = self._conn.execute(
+                    "SELECT gm.*, g.opponent, g.date_iso FROM game_moves gm"
+                    " JOIN games g ON g.id=gm.game_id"
+                    f" WHERE gm.is_user=1 AND gm.quality IN ({bad})"
+                    " ORDER BY gm.cp_loss DESC",
+                    self.BAD_QUALITIES).fetchall()
+                quality_rows = self._conn.execute(
+                    "SELECT quality, COUNT(*) AS n FROM game_moves"
+                    " WHERE is_user=1 GROUP BY quality").fetchall()
+                trend_rows = self._conn.execute(
+                    "SELECT g.id, g.date_iso, g.accuracy,"
+                    " SUM(CASE WHEN gm.is_user=1 AND gm.quality IN"
+                    f" ({bad}) THEN 1 ELSE 0 END) AS mistakes"
+                    " FROM games g JOIN game_moves gm ON gm.game_id=g.id"
+                    " GROUP BY g.id ORDER BY g.date_iso ASC, g.id ASC",
+                    self.BAD_QUALITIES).fetchall()
+        except Exception as exc:
+            log_error("weaknesses query", exc)
+            return None
+        cats: dict[str, dict[str, Any]] = {}
+        phases = {"opening": 0, "middlegame": 0, "endgame": 0}
+        by_color = {"W": 0, "B": 0}
+        for r in weak_rows:
+            key, label = self._weakness_key_label(r["category"] or "",
+                                                  r["quality"] or "")
+            cat = cats.setdefault(key, {
+                "key": key, "label": label, "count": 0,
+                "_games": set(), "_cp": 0, "examples": []})
+            cat["count"] += 1
+            cat["_games"].add(int(r["game_id"]))
+            cat["_cp"] += int(r["cp_loss"] or 0)
+            if len(cat["examples"]) < 3:
+                cat["examples"].append({
+                    "gameId": int(r["game_id"]),
+                    "opponent": r["opponent"] or "",
+                    "date": r["date_iso"] or "",
+                    "moveNo": (int(r["ply"]) + 1) // 2,
+                    "san": r["san"] or "", "quality": r["quality"] or "",
+                    "cpLoss": int(r["cp_loss"] or 0)})
+            if r["phase"] in phases:
+                phases[r["phase"]] += 1
+            if r["side"] in by_color:
+                by_color[r["side"]] += 1
+        categories = []
+        for cat in sorted(cats.values(),
+                          key=lambda c: (-c["count"], -c["_cp"])):
+            categories.append({
+                "key": cat["key"], "label": cat["label"],
+                "count": cat["count"], "games": len(cat["_games"]),
+                "avgCpLoss": round(cat["_cp"] / cat["count"])
+                if cat["count"] else 0,
+                "examples": cat["examples"]})
+        quality_counts = {q: 0 for q in self.ALL_QUALITIES}
+        for r in quality_rows:
+            if r["quality"] in quality_counts:
+                quality_counts[r["quality"]] = int(r["n"] or 0)
+        trend = [{"date": r["date_iso"] or "", "gameId": int(r["id"]),
+                  "accuracy": r["accuracy"],
+                  "mistakes": int(r["mistakes"] or 0),
+                  "mistakesPerGame": int(r["mistakes"] or 0)}
+                 for r in trend_rows][-50:]
+        if not analyzed:
+            insight = ("এখনো কোনো game analyze হয়নি — একটা game শেষ করে "
+                       "Review খুললেই তোমার দুর্বলতাগুলো এখানে দেখা যাবে।")
+        elif categories:
+            top = categories[0]
+            tip = self._COACH_TIPS.get(
+                top["key"],
+                "চাল দেওয়ার আগে প্রতিপক্ষের check, capture আর threat দেখে নাও।")
+            insight = (f"তোমার সবচেয়ে বড় দুর্বলতা {top['label']} — "
+                       f"{top['games']}টা game-এ {top['count']}বার হয়েছে। {tip}")
+        else:
+            insight = ("দারুণ! Analyze করা game-গুলোতে বড় ভুল প্রায় নেই — "
+                       "এভাবেই চালিয়ে যাও।")
+        return {
+            "totalGames": int(total or 0),
+            "analyzedGames": int(analyzed or 0),
+            "categories": categories,
+            "phases": phases,
+            "byColor": by_color,
+            "qualityCounts": quality_counts,
+            "coachInsight": insight,
+            "trend": trend,
+        }
+
+    def weaknesses(self) -> dict[str, Any]:
+        data = self._weakness_data()
+        if data is None:
+            return {"ok": False, "error": "Archive database খোলা যায়নি।"}
+        return {"ok": True, **data}
+
+    def dashboard(self) -> dict[str, Any]:
+        data = self._weakness_data()
+        listed = self.list_games(limit=50)
+        if data is None or not listed.get("ok"):
+            return {"ok": False, "error": "Archive database খোলা যায়নি।"}
+        recent = [{"date": g["date"], "gameId": g["id"],
+                   "opponent": g["opponent"], "accuracy": g["accuracy"]}
+                  for g in reversed(listed["games"])
+                  if g["accuracy"] is not None][-20:]
+        return {
+            "ok": True,
+            "stats": listed["stats"],
+            "qualityCounts": data["qualityCounts"],
+            "recentAccuracy": recent,
+            "coachInsight": data["coachInsight"],
+            "topWeakness": data["categories"][0] if data["categories"] else None,
+            "totalGames": data["totalGames"],
+            "analyzedGames": data["analyzedGames"],
+        }
+
+    # --------------------------------------- Phase 3+: training etc.
+    PUZZLE_QUALITIES = ("Mistake", "Blunder", "Miss")
+    _SR_INTERVALS = (1, 3, 7, 14, 30)
+
+    @staticmethod
+    def _user_result(user_side: str, result: str) -> str:
+        if result == "1/2-1/2":
+            return "draw"
+        if (user_side == "W" and result == "1-0") or \
+                (user_side == "B" and result == "0-1"):
+            return "win"
+        if result in ("1-0", "0-1"):
+            return "loss"
+        return "unknown"
+
+    def _puzzle_rows(self):
+        bad = ",".join("?" * len(self.PUZZLE_QUALITIES))
+        return self._conn.execute(
+            "SELECT gm.*, g.opponent, g.date_iso,"
+            " pp.attempts AS p_attempts, pp.correct AS p_correct,"
+            " pp.streak AS p_streak, pp.due_date AS p_due"
+            " FROM game_moves gm JOIN games g ON g.id=gm.game_id"
+            " LEFT JOIN puzzle_progress pp"
+            "  ON pp.puzzle_key = gm.game_id || ':' || gm.ply"
+            f" WHERE gm.is_user=1 AND gm.quality IN ({bad})"
+            "  AND gm.fen_before IS NOT NULL AND gm.fen_before<>''"
+            "  AND gm.best_uci IS NOT NULL AND gm.best_uci<>''",
+            self.PUZZLE_QUALITIES).fetchall()
+
+    def training(self, theme: str = "all") -> dict[str, Any]:
+        if self._ensure_conn() is None:
+            return {"ok": False, "error": "Archive database খোলা যায়নি।"}
+        theme = (theme or "all").strip().lower()
+        today = datetime.now().date().isoformat()
+        try:
+            with self._lock:
+                rows = self._puzzle_rows()
+        except Exception as exc:
+            log_error("training query", exc)
+            return {"ok": False, "error": str(exc)}
+        themes: dict[str, dict[str, Any]] = {}
+        puzzles = []
+        total_attempts = total_correct = solved = due_today = 0
+        for r in rows:
+            key, label = self._weakness_key_label(r["category"] or "",
+                                                  r["quality"] or "")
+            t = themes.setdefault(key, {"key": key, "label": label,
+                                        "count": 0})
+            t["count"] += 1
+            attempts = int(r["p_attempts"] or 0)
+            correct = int(r["p_correct"] or 0)
+            due = r["p_due"] or today
+            is_due = due <= today
+            total_attempts += attempts
+            total_correct += correct
+            solved += 1 if correct > 0 else 0
+            due_today += 1 if is_due else 0
+            if theme not in ("all", "") and key != theme:
+                continue
+            puzzles.append({
+                "id": f"{int(r['game_id'])}:{int(r['ply'])}",
+                "gameId": int(r["game_id"]),
+                "fen": r["fen_before"] or "",
+                "solutionUci": r["best_uci"] or "",
+                "solutionSan": r["best_san"] or "",
+                "category": key, "label": label,
+                "quality": r["quality"] or "",
+                "opponent": r["opponent"] or "",
+                "date": r["date_iso"] or "",
+                "moveNo": (int(r["ply"]) + 1) // 2,
+                "san": r["san"] or "",
+                "cpLoss": int(r["cp_loss"] or 0),
+                "explanation": r["explanation"] or "",
+                "due": due, "isDue": is_due,
+                "attempts": attempts, "correct": correct,
+                "streak": int(r["p_streak"] or 0),
+            })
+        puzzles.sort(key=lambda z: (0 if z["isDue"] else 1,
+                                    z["due"], -z["cpLoss"]))
+        return {
+            "ok": True,
+            "puzzles": puzzles[:50],
+            "stats": {
+                "total": len(rows), "dueToday": due_today,
+                "solved": solved, "attempts": total_attempts,
+                "accuracy": (round(100.0 * total_correct / total_attempts, 1)
+                             if total_attempts else 0),
+            },
+            "themes": sorted(themes.values(),
+                             key=lambda t: -t["count"]),
+        }
+
+    def training_attempt(self, puzzle_id: str,
+                         correct: bool) -> dict[str, Any]:
+        if self._ensure_conn() is None:
+            return {"ok": False, "error": "Archive database খোলা যায়নি।"}
+        m = re.fullmatch(r"(\d+):(\d+)", str(puzzle_id or "").strip())
+        if not m:
+            return {"ok": False, "error": "Puzzle id ঠিক নয়।"}
+        key = f"{int(m.group(1))}:{int(m.group(2))}"
+        today = datetime.now().date()
+        try:
+            with self._lock:
+                exists = self._conn.execute(
+                    "SELECT 1 FROM game_moves WHERE game_id=? AND ply=?"
+                    " AND is_user=1", (int(m.group(1)),
+                                        int(m.group(2)))).fetchone()
+                if exists is None:
+                    return {"ok": False, "error": "Puzzle পাওয়া যায়নি।"}
+                row = self._conn.execute(
+                    "SELECT * FROM puzzle_progress WHERE puzzle_key=?",
+                    (key,)).fetchone()
+                attempts = int(row["attempts"] or 0) + 1 if row else 1
+                n_correct = (int(row["correct"] or 0) if row else 0) \
+                    + (1 if correct else 0)
+                if correct:
+                    streak = (int(row["streak"] or 0) if row else 0) + 1
+                    days = self._SR_INTERVALS[
+                        min(streak - 1, len(self._SR_INTERVALS) - 1)]
+                else:
+                    streak, days = 0, 1
+                due = (today + timedelta(days=days)).isoformat()
+                self._conn.execute(
+                    "INSERT INTO puzzle_progress (puzzle_key, attempts,"
+                    " correct, streak, due_date, last_attempt)"
+                    " VALUES (?,?,?,?,?,?)"
+                    " ON CONFLICT(puzzle_key) DO UPDATE SET"
+                    " attempts=excluded.attempts,"
+                    " correct=excluded.correct, streak=excluded.streak,"
+                    " due_date=excluded.due_date,"
+                    " last_attempt=excluded.last_attempt",
+                    (key, attempts, n_correct, streak, due,
+                     today.isoformat()))
+                self._conn.commit()
+            return {"ok": True, "due": due, "streak": streak,
+                    "attempts": attempts, "correct": n_correct}
+        except Exception as exc:
+            log_error("training attempt", exc)
+            return {"ok": False, "error": str(exc)}
+
+    def openings(self) -> dict[str, Any]:
+        if self._ensure_conn() is None:
+            return {"ok": False, "error": "Archive database খোলা যায়নি।"}
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT user_side, opening, eco, result, accuracy"
+                    " FROM games").fetchall()
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+        out: dict[str, dict[tuple, dict[str, Any]]] = {"W": {}, "B": {}}
+        for r in rows:
+            side = r["user_side"] if r["user_side"] in ("W", "B") else "W"
+            name = r["opening"] or "Unknown"
+            entry = out[side].setdefault((name, r["eco"] or ""), {
+                "opening": name, "eco": r["eco"] or "", "games": 0,
+                "wins": 0, "draws": 0, "losses": 0,
+                "_acc": 0.0, "_acc_n": 0})
+            entry["games"] += 1
+            res = self._user_result(side, r["result"] or "")
+            if res == "win":
+                entry["wins"] += 1
+            elif res == "draw":
+                entry["draws"] += 1
+            elif res == "loss":
+                entry["losses"] += 1
+            if r["accuracy"] is not None:
+                entry["_acc"] += float(r["accuracy"])
+                entry["_acc_n"] += 1
+        result: dict[str, Any] = {"ok": True}
+        for side, key in (("W", "white"), ("B", "black")):
+            items = []
+            for e in out[side].values():
+                items.append({
+                    "opening": e["opening"], "eco": e["eco"],
+                    "games": e["games"], "wins": e["wins"],
+                    "draws": e["draws"], "losses": e["losses"],
+                    "avgAccuracy": (round(e["_acc"] / e["_acc_n"], 1)
+                                    if e["_acc_n"] else None)})
+            items.sort(key=lambda z: (-z["games"], z["opening"]))
+            result[key] = items
+        return result
+
+    def opponents(self) -> dict[str, Any]:
+        if self._ensure_conn() is None:
+            return {"ok": False, "error": "Archive database খোলা যায়নি।"}
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT opponent, user_side, result, date_iso,"
+                    " accuracy, opening FROM games"
+                    " ORDER BY date_iso ASC, id ASC").fetchall()
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+        by_name: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            name = (r["opponent"] or "").strip() or "Unknown"
+            e = by_name.setdefault(name, {
+                "name": name, "games": 0, "wins": 0, "draws": 0,
+                "losses": 0, "lastPlayed": "", "_acc": 0.0,
+                "_acc_n": 0, "_openings": set()})
+            e["games"] += 1
+            res = self._user_result(r["user_side"] or "W",
+                                    r["result"] or "")
+            if res in ("win", "draw", "loss"):
+                e[res + "s" if res != "loss" else "losses"] += 1
+            if (r["date_iso"] or "") >= e["lastPlayed"]:
+                e["lastPlayed"] = r["date_iso"] or ""
+            if r["accuracy"] is not None:
+                e["_acc"] += float(r["accuracy"])
+                e["_acc_n"] += 1
+            if r["opening"]:
+                e["_openings"].add(r["opening"])
+        opponents = [{
+            "name": e["name"], "games": e["games"], "wins": e["wins"],
+            "draws": e["draws"], "losses": e["losses"],
+            "lastPlayed": e["lastPlayed"],
+            "avgAccuracy": (round(e["_acc"] / e["_acc_n"], 1)
+                            if e["_acc_n"] else None),
+            "openings": sorted(e["_openings"]),
+        } for e in by_name.values()]
+        opponents.sort(key=lambda z: (-z["games"], z["name"].lower()))
+        return {"ok": True, "opponents": opponents}
+
+    def progress(self, range_key: str = "all") -> dict[str, Any]:
+        if self._ensure_conn() is None:
+            return {"ok": False, "error": "Archive database খোলা যায়নি।"}
+        bad = ",".join("?" * len(self.BAD_QUALITIES))
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT g.id, g.date_iso, g.opponent, g.user_side,"
+                    " g.result, g.accuracy,"
+                    " (SELECT COUNT(*) FROM game_moves gm"
+                    "   WHERE gm.game_id=g.id AND gm.is_user=1"
+                    f"   AND gm.quality IN ({bad})) AS mistakes,"
+                    " (SELECT COUNT(*) FROM game_moves gm"
+                    "   WHERE gm.game_id=g.id AND gm.is_user=1"
+                    "   AND gm.quality='Blunder') AS blunders,"
+                    " EXISTS(SELECT 1 FROM game_moves gm"
+                    "   WHERE gm.game_id=g.id) AS analyzed"
+                    " FROM games g ORDER BY g.date_iso ASC, g.id ASC",
+                    self.BAD_QUALITIES).fetchall()
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+        if str(range_key) in ("10", "20", "50"):
+            rows = rows[-int(range_key):]
+        games = []
+        accs: list[float] = []
+        wins = mistakes = blunders = analyzed = 0
+        for r in rows:
+            res = self._user_result(r["user_side"] or "W",
+                                    r["result"] or "")
+            wins += 1 if res == "win" else 0
+            mistakes += int(r["mistakes"] or 0)
+            blunders += int(r["blunders"] or 0)
+            analyzed += 1 if r["analyzed"] else 0
+            if r["accuracy"] is not None:
+                accs.append(float(r["accuracy"]))
+            games.append({
+                "id": int(r["id"]), "date": r["date_iso"] or "",
+                "opponent": r["opponent"] or "", "result": res,
+                "rawResult": r["result"] or "",
+                "accuracy": r["accuracy"],
+                "mistakes": int(r["mistakes"] or 0),
+                "blunders": int(r["blunders"] or 0)})
+        denom = analyzed or len(games)
+        return {
+            "ok": True, "games": games,
+            "avgAccuracy": (round(sum(accs) / len(accs), 1)
+                            if accs else None),
+            "mistakesPerGame": (round(mistakes / denom, 2)
+                                if denom else 0),
+            "blundersPerGame": (round(blunders / denom, 2)
+                                if denom else 0),
+            "winRate": (round(100.0 * wins / len(games), 1)
+                        if games else None),
+            "analyzedGames": analyzed,
+        }
+
+
 class BridgeSignals(QObject):
     state_received = Signal(dict)
     log = Signal(str)
     analysis_result = Signal(object, str, int)
     review_result = Signal(int, list)
     engine_ready = Signal()
+    engine_dead = Signal(object)
 
 
 class BridgeServer:
@@ -457,6 +1303,18 @@ class BridgeServer:
         self.post_legal = None
         self.post_move = None
         self.post_hint = None
+        # Game archive providers, set by MainWindow.
+        self.get_games = None
+        self.get_game = None
+        self.post_games_import = None
+        self.post_game_delete = None
+        self.get_weaknesses = None
+        self.get_dashboard = None
+        self.get_training = None
+        self.post_training_attempt = None
+        self.get_openings = None
+        self.get_opponents = None
+        self.get_progress = None
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self.last_request: dict[str, Any] = {}
@@ -518,7 +1376,63 @@ class BridgeServer:
                 self._send(200, {"ok": True})
 
             def do_GET(self):  # noqa: N802
-                path = self.path.split("?", 1)[0]
+                parsed = urlparse(self.path)
+                path = parsed.path
+                if path == "/api/games" or re.fullmatch(
+                        r"/api/games/\d+(/pgn)?", path):
+                    payload = {"ok": False, "error": "Archive চালু হয়নি।"}
+                    try:
+                        if path == "/api/games":
+                            if server_ref.get_games is not None:
+                                qs = {k: v[0] for k, v in
+                                      parse_qs(parsed.query).items()}
+                                payload = server_ref.get_games(qs) or payload
+                        elif server_ref.get_game is not None:
+                            game_id = int(path.split("/")[3])
+                            payload = server_ref.get_game(game_id) or payload
+                            if path.endswith("/pgn") and payload.get("ok"):
+                                payload = {"ok": True,
+                                           "pgn": payload["game"].get("pgn", "")}
+                    except Exception as exc:
+                        payload = {"ok": False, "error": str(exc)}
+                    self._send(200, payload)
+                    return
+                if path in ("/api/training", "/api/openings",
+                            "/api/opponents", "/api/progress"):
+                    payload = {"ok": False, "error": "Archive চালু হয়নি।"}
+                    try:
+                        qs = {k: v[0] for k, v in
+                              parse_qs(parsed.query).items()}
+                        if path == "/api/training" \
+                                and server_ref.get_training is not None:
+                            payload = server_ref.get_training(
+                                str(qs.get("theme") or "all")) or payload
+                        elif path == "/api/openings" \
+                                and server_ref.get_openings is not None:
+                            payload = server_ref.get_openings() or payload
+                        elif path == "/api/opponents" \
+                                and server_ref.get_opponents is not None:
+                            payload = server_ref.get_opponents() or payload
+                        elif path == "/api/progress" \
+                                and server_ref.get_progress is not None:
+                            payload = server_ref.get_progress(
+                                str(qs.get("range") or "all")) or payload
+                    except Exception as exc:
+                        payload = {"ok": False, "error": str(exc)}
+                    self._send(200, payload)
+                    return
+                if path in ("/api/weaknesses", "/api/dashboard"):
+                    payload = {"ok": False, "error": "Archive চালু হয়নি।"}
+                    try:
+                        provider = (server_ref.get_weaknesses
+                                    if path == "/api/weaknesses"
+                                    else server_ref.get_dashboard)
+                        if provider is not None:
+                            payload = provider() or payload
+                    except Exception as exc:
+                        payload = {"ok": False, "error": str(exc)}
+                    self._send(200, payload)
+                    return
                 if path == "/api/review":
                     payload = {"ok": False, "error": "Review পাওয়া যায়নি।"}
                     try:
@@ -566,7 +1480,16 @@ class BridgeServer:
                     "/api/legal": server_ref.post_legal,
                     "/api/move": server_ref.post_move,
                     "/api/hint": server_ref.post_hint,
+                    "/api/games/import": server_ref.post_games_import,
+                    "/api/training/attempt":
+                        server_ref.post_training_attempt,
                 }
+                delete_match = re.fullmatch(r"/api/games/(\d+)/delete", path)
+                if delete_match and server_ref.post_game_delete is not None:
+                    game_id = int(delete_match.group(1))
+                    providers[path] = (
+                        lambda payload, gid=game_id:
+                        server_ref.post_game_delete(gid))
                 if path != "/api/state" and path not in providers:
                     self._record("POST", error="not found")
                     self._send(404, {"ok": False, "error": "not found"})
@@ -618,6 +1541,7 @@ class MainWindow(QMainWindow):
         self.signals.analysis_result.connect(self.apply_analysis_result)
         self.signals.review_result.connect(self.apply_review_result)
         self.signals.engine_ready.connect(self.on_engine_ready)
+        self.signals.engine_dead.connect(self._on_engine_dead)
 
         self.server = BridgeServer(self.signals)
         self.engine = StockfishEngine(StockfishConfig())
@@ -670,21 +1594,44 @@ class MainWindow(QMainWindow):
         self.WATCHDOG_NO_PROGRESS = 15.0
         self.WATCHDOG_STOP_GRACE = 5.0
         self._seen_first_state = False
+        self._last_recovery_at = 0.0
+        self._engine_failures = 0
         self._review_started_at = 0.0
+        # Phase 1 game archive (SQLite beside this script; env override
+        # lets tests point at a temp DB without touching real games).
+        self.archive_db_path = os.environ.get(
+            "CHESS_AI_DB_PATH",
+            str(Path(__file__).resolve().parent / "chess_ai.sqlite3"))
+        self.archive = GameArchive(self.archive_db_path)
+        self._archived_fingerprints: set[str] = set()
         self.server.get_analysis = self.api_analysis
         self.server.get_review = self.api_review
         self.server.post_pgn = self.api_pgn
         self.server.post_legal = self.api_legal
         self.server.post_move = self.api_move
         self.server.post_hint = self.api_hint
+        self.server.get_games = self.api_games
+        self.server.get_game = self.api_game
+        self.server.post_games_import = self.api_games_import
+        self.server.post_game_delete = self.api_game_delete
+        self.server.get_weaknesses = self.api_weaknesses
+        self.server.get_dashboard = self.api_dashboard
+        self.server.get_training = self.api_training
+        self.server.post_training_attempt = self.api_training_attempt
+        self.server.get_openings = self.api_openings
+        self.server.get_opponents = self.api_opponents
+        self.server.get_progress = self.api_progress
         self.server.get_state = lambda: {
             "fen": self.state.fen,
             "ply": self.state.ply,
             "movesText": self.state.moves_text,
         }
         self._build_ui()
-        self._start_engine_async()
-        self.server.start()
+        self._deferred_started = False
+        # Engine process + HTTP bind AFTER the window is visible, so
+        # startup feels instant and a slow/locked resource can never
+        # freeze the first paint or the first clicks.
+        QTimer.singleShot(60, self._deferred_startup)
 
         self.tick = QTimer(self)
         self.tick.timeout.connect(self.refresh_status)
@@ -890,8 +1837,7 @@ class MainWindow(QMainWindow):
         self.depth = QSpinBox()
         self.depth.setRange(4, 24)
         self.depth.setValue(10)
-        self.depth.valueChanged.connect(
-            lambda v: self.depth_note.setText(f"DEPTH {v}"))
+        self.depth.valueChanged.connect(self._on_depth_changed)
         depth_box.addWidget(self.depth, 1)
         pv_box = QHBoxLayout()
         pv_box.addWidget(_ui_label("PV lines", "font-weight:700;"))
@@ -978,6 +1924,11 @@ class MainWindow(QMainWindow):
             f"background:{bg}; color:{fg}; border-radius:9px;"
             " padding:2px 9px; font-size:10px; font-weight:800;")
 
+    @safe_slot
+    def _on_depth_changed(self, v: int) -> None:
+        self.depth_note.setText(f"DEPTH {v}")
+
+    @safe_slot
     def _toggle_debug(self) -> None:
         visible = not self.debug.isVisible()
         self.debug.setVisible(visible)
@@ -992,6 +1943,7 @@ class MainWindow(QMainWindow):
         orient = (self.state.orientation or "white").lower()
         return "B" if orient == "black" else "W"
 
+    @safe_slot
     def on_side_override_changed(self) -> None:
         choice = self.side_select.currentText()
         if "Black" in choice:
@@ -1053,6 +2005,7 @@ class MainWindow(QMainWindow):
             item.setFont(font)
         return item
 
+    @safe_slot
     def append_log(self, msg: str) -> None:
         self.log.setText(msg)
         if "Engine" in msg or "Bridge" in msg:
@@ -1153,6 +2106,31 @@ class MainWindow(QMainWindow):
                 self._review_requested_text = ""
                 self.start_full_review()
 
+    @safe_slot
+    def _on_engine_dead(self, old_engine) -> None:
+        """Engine process died / search failed: auto-restart + requeue.
+
+        Previously a dead Stockfish left analysis silently off until
+        the user toggled the app off/on. Restart swaps engine+lock and
+        engine_ready requeues analysis+review for the current state.
+        """
+        if self._closing or self._engine_restarting:
+            return
+        if old_engine is not self.engine:
+            return  # stale failure from an already-replaced engine
+        self.status.setText("Engine বন্ধ হয়ে গেছে — আবার চালু করছি…")
+        self._restart_engine_async(old_engine)
+
+    def _note_engine_failure(self, exc: Exception, kind: str) -> None:
+        self._engine_failures += 1
+        log_error(f"engine {kind} failure #{self._engine_failures}", exc)
+        try:
+            self.signals.log.emit(
+                f"Engine সমস্যা ({kind}): {exc} — auto-recovery চলছে")
+            self.signals.engine_dead.emit(self.engine)
+        except Exception:
+            pass
+
     def _restart_engine_async(self, old_engine) -> None:
         if self._engine_restarting or self._closing:
             return
@@ -1201,6 +2179,18 @@ class MainWindow(QMainWindow):
 
         threading.Thread(target=run, daemon=True).start()
 
+    @safe_slot
+    def _deferred_startup(self) -> None:
+        if self._deferred_started or self._closing:
+            return
+        self._deferred_started = True
+        self._start_engine_async()
+        try:
+            self.server.start()
+        except Exception as exc:
+            log_error("bridge server start", exc)
+            self.status.setText(f"Bridge চালু হয়নি: {exc}")
+
     def _start_engine_async(self) -> None:
         def run():
             try:
@@ -1211,6 +2201,7 @@ class MainWindow(QMainWindow):
                 self.signals.log.emit(f"Engine failed: {exc}")
         threading.Thread(target=run, daemon=True).start()
 
+    @safe_slot
     def on_engine_ready(self) -> None:
         self.status.setText("Engine ready")
         # State may have arrived before the engine (restart mid-game):
@@ -1220,6 +2211,7 @@ class MainWindow(QMainWindow):
         if self.state.moves_text:
             self.start_full_review()
 
+    @safe_slot
     def on_state_received(self, payload: dict) -> None:
         moves_text = str(payload.get("movesText") or "").strip()
         incoming_fen = str(payload.get("fen") or "").strip()
@@ -1293,6 +2285,7 @@ class MainWindow(QMainWindow):
         if game_over is not None:
             # Final review still runs once; no best-move analysis needed.
             self._show_game_over(game_over)
+            self._archive_live_game()
             self.start_full_review()
             return
         if fen:
@@ -1308,6 +2301,7 @@ class MainWindow(QMainWindow):
                 game_over = self._game_over_info()
                 if game_over is not None:
                     self._show_game_over(game_over)
+                    self._archive_live_game()
                     self.start_full_review()
                     return
                 self.analyze_current(auto=True)
@@ -1413,10 +2407,12 @@ class MainWindow(QMainWindow):
             f'Ply {self.state.ply}')
         self.status.setText(f"Game over: {reason}")
 
+    @safe_slot
     def refresh_status(self) -> None:
         if self._closing:
             return
         self._watchdog_tick()
+        self._heartbeat_recovery()
         if self.state.updated_at:
             age = time.time() - self.state.updated_at
             if age > 4 and self._game_over_info() is None:
@@ -1425,16 +2421,55 @@ class MainWindow(QMainWindow):
             self._refresh_debug(
                 "waiting" if not self.state.updated_at else "")
 
+    @safe_slot
+    def _heartbeat_recovery(self) -> None:
+        """State pushes are a heartbeat: if they keep arriving but the
+        analysis pipeline is not covering the current ply (engine died,
+        worker exited, start failed), revive it automatically."""
+        if self._closing or self._engine_restarting:
+            return
+        now = time.time()
+        if now - self._last_recovery_at < 5:
+            return
+        if not self.state.updated_at or now - self.state.updated_at > 10:
+            return
+        if not self.state.fen or not self.state.ply:
+            return
+        if self._game_over_info() is not None:
+            return
+        covered = int(self._last_analysis_payload.get("ply") or 0)
+        with self._work_lock:
+            running = self._analysis_running
+        if not self.engine.is_running:
+            if getattr(self, "_deferred_started", False):
+                self._last_recovery_at = now
+                self.status.setText("Engine আবার চালু করছি…")
+                self._restart_engine_async(self.engine)
+            return
+        if covered < int(self.state.ply) and not running:
+            self._last_recovery_at = now
+            self.status.setText("Analysis আবার চালু করছি…")
+            self.append_log(
+                f"Heartbeat recovery: ply {self.state.ply} not covered "
+                f"(payload ply {covered}), requeueing")
+            self.last_analyzed_fen = ""
+            self.analyze_current(auto=True)
+            self._review_requested_text = ""
+            self.start_full_review()
+
+    @safe_slot
     def copy_fen(self) -> None:
         if self.state.fen:
             QApplication.clipboard().setText(self.state.fen)
             self.append_log("FEN copied")
 
+    @safe_slot
     def copy_moves(self) -> None:
         if self.state.moves_text:
             QApplication.clipboard().setText(self.state.moves_text)
             self.append_log("Moves copied")
 
+    @safe_slot
     def analyze_current(self, auto: bool = False) -> None:
         fen = self.state.fen.strip()
         if not fen:
@@ -1494,8 +2529,11 @@ class MainWindow(QMainWindow):
                     board, depth=depth, multipv=multipv, kind="analysis")
             except Exception as exc:
                 if not self._closing:
-                    self.signals.log.emit(f"Analysis failed: {exc}")
-                continue
+                    self._note_engine_failure(exc, "analysis")
+                with self._work_lock:
+                    self._analysis_running = False
+                    self._analysis_pending = None
+                return
             # A newer move arrived while searching: drop this stale
             # result, the loop will analyze the latest position next.
             with self._work_lock:
@@ -1514,6 +2552,7 @@ class MainWindow(QMainWindow):
             prev_cp = score_to_white_cp(prev)
             if prev and curr_cp is not None and prev_cp is not None and ply > 0:
                 quality = classify_move(prev_cp, curr_cp, ply % 2 == 1)
+            self._engine_failures = 0
             self.prev_result_by_ply[ply] = result
             if len(self.prev_result_by_ply) > 300:
                 self.prev_result_by_ply = {
@@ -1529,6 +2568,7 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
 
+    @safe_slot
     def apply_analysis_result(self, result: EngineAnalysisResult, quality: str, ply: int) -> None:
         if self._closing:
             return
@@ -1828,8 +2868,12 @@ class MainWindow(QMainWindow):
                             self._review_cache.clear()
                         self._review_cache[(fen_i, depth)] = r
                         results[pos] = r
-                except Exception:
+                except Exception as exc:
                     results[pos] = None
+                    if not self._closing:
+                        self._note_engine_failure(exc, "review")
+                    superseded = True
+                    break
                 publish_ready()
                 with self._work_lock:
                     newer = (self._review_pending is not None
@@ -1848,6 +2892,7 @@ class MainWindow(QMainWindow):
                 if complete:
                     self._review_completed_text = moves_text
 
+    @safe_slot
     def apply_review_result(self, gen: int, rows: list[dict[str, Any]]) -> None:
         if self._closing:
             return
@@ -2658,6 +3703,7 @@ class MainWindow(QMainWindow):
                 "fenAfter": boards[i].fen(),
                 "category": category,
                 "explanation": explanation,
+                "phase": phase,
             })
 
         def avg(total: float, n: int) -> float | None:
@@ -2793,6 +3839,200 @@ class MainWindow(QMainWindow):
                 return res
         return "*"
 
+    # ------------------------------------------------------ game archive
+    def _archive_live_game(self, accuracy: float | None = None,
+                           analyzed: int = 0,
+                           rows: list[dict[str, Any]] | None = None) -> None:
+        """Auto-save finished game in a background thread (never GUI)."""
+        snapshot = (self.state.moves_text, self.state.white_name,
+                    self.state.black_name, self.state.game_result,
+                    self.state.fen, self.effective_user_side())
+        threading.Thread(
+            target=self._archive_live_game_worker,
+            args=(snapshot, accuracy, analyzed, rows), daemon=True).start()
+
+    def _archive_live_game_worker(self, snapshot, accuracy=None,
+                                  analyzed: int = 0, rows=None) -> None:
+        moves_text, white_name, black_name, game_result, fen, user_side = snapshot
+        try:
+            if self._game_over_info() is None:
+                return
+            sans = parse_moves_text(moves_text)
+            if not sans:
+                return
+            board = chess.Board()
+            moves: list[chess.Move] = []
+            for san in sans:
+                try:
+                    move = board.parse_san(san)
+                except Exception:
+                    break
+                moves.append(move)
+                board.push(move)
+            sans = sans[:len(moves)]
+            if not sans:
+                return
+            result = self._live_result_text(board, user_side)
+            if result == "*":
+                headline = (self._game_over_info() or ("", ""))[0]
+                if "জিতে" in headline:
+                    result = "1-0" if user_side == "W" else "0-1"
+                elif "হেরে" in headline:
+                    result = "0-1" if user_side == "W" else "1-0"
+                elif "ড্র" in headline:
+                    result = "1/2-1/2"
+                else:
+                    return
+            white = white_name or "White"
+            black = black_name or "Black"
+            fingerprint = _game_fingerprint(
+                " ".join(sans), white, black, result)
+            if fingerprint in self._archived_fingerprints \
+                    and accuracy is None and not rows:
+                return
+            game = chess.pgn.Game()
+            game.headers["Event"] = "ChessLiveAnalyzer live game"
+            game.headers["White"] = white
+            game.headers["Black"] = black
+            game.headers["Result"] = result
+            game.headers["Date"] = datetime.now().strftime("%Y.%m.%d")
+            node = game
+            for move in moves:
+                node = node.add_variation(move)
+            pgn_text = game.accept(chess.pgn.StringExporter(
+                headers=True, variations=False, comments=False))
+            opening, eco = detect_opening(sans)
+            game_id, inserted = self.archive.save_game(
+                fingerprint=fingerprint, white=white, black=black,
+                opponent=black if user_side == "W" else white,
+                user_side=user_side, result=result,
+                date_iso=datetime.now(timezone.utc).isoformat(),
+                time_control="", opening=opening, eco=eco,
+                moves_count=len(sans), pgn=pgn_text, source="live",
+                accuracy=accuracy, analyzed=analyzed)
+            if game_id is not None:
+                if rows:
+                    self.archive.store_game_moves(
+                        game_id, rows, user_side, accuracy=accuracy)
+                self._archived_fingerprints.add(fingerprint)
+                if inserted:
+                    self.signals.log.emit(f"Game archive-এ save হয়েছে (#{game_id})")
+        except Exception as exc:
+            try:
+                log_error("archive save", exc)
+                self.signals.log.emit(f"Game archive save ব্যর্থ: {exc}")
+            except Exception:
+                pass
+
+    def api_games(self, query: dict[str, str]) -> dict[str, Any]:
+        try:
+            limit = int(query.get("limit") or 100)
+        except Exception:
+            limit = 100
+        result_filter = str(query.get("result") or "all").lower()
+        if result_filter not in ("win", "loss", "draw", "all"):
+            result_filter = "all"
+        color = str(query.get("color") or "all").upper()
+        if color not in ("W", "B"):
+            color = "all"
+        return self.archive.list_games(
+            q=str(query.get("q") or ""), result_filter=result_filter,
+            color=color, limit=limit)
+
+    def api_game(self, game_id: int) -> dict[str, Any]:
+        return self.archive.get_game(int(game_id))
+
+    def api_game_delete(self, game_id: int) -> dict[str, Any]:
+        return self.archive.delete_game(int(game_id))
+
+    def api_weaknesses(self) -> dict[str, Any]:
+        return self.archive.weaknesses()
+
+    def api_dashboard(self) -> dict[str, Any]:
+        return self.archive.dashboard()
+
+    def api_training(self, theme: str = "all") -> dict[str, Any]:
+        return self.archive.training(theme)
+
+    def api_training_attempt(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self.archive.training_attempt(
+            str(payload.get("puzzleId") or payload.get("id") or ""),
+            bool(payload.get("correct")))
+
+    def api_openings(self) -> dict[str, Any]:
+        return self.archive.openings()
+
+    def api_opponents(self) -> dict[str, Any]:
+        return self.archive.opponents()
+
+    def api_progress(self, range_key: str = "all") -> dict[str, Any]:
+        return self.archive.progress(range_key)
+
+    def api_games_import(self, payload: dict[str, Any]) -> dict[str, Any]:
+        pgn_text = str(payload.get("pgn") or "").strip()
+        if not pgn_text:
+            return {"ok": False, "error": "PGN খালি।"}
+        user_side = str(payload.get("userSide") or "W").upper()
+        if user_side not in ("W", "B"):
+            user_side = "W"
+        imported = skipped = 0
+        ids: list[int] = []
+        stream = io.StringIO(pgn_text)
+        while True:
+            try:
+                game = chess.pgn.read_game(stream)
+            except Exception:
+                break
+            if game is None:
+                break
+            moves = list(game.mainline_moves())
+            if not moves or game.errors:
+                skipped += 1
+                continue
+            board = game.board()
+            sans: list[str] = []
+            for move in moves:
+                sans.append(board.san(move))
+                board.push(move)
+            white = game.headers.get("White", "White") or "White"
+            black = game.headers.get("Black", "Black") or "Black"
+            result = game.headers.get("Result", "*") or "*"
+            # If the user's known name appears, infer their side.
+            known = {self.state.white_name.lower(),
+                     self.state.black_name.lower()} - {"white", "black", ""}
+            side = user_side
+            if black.lower() in known and white.lower() not in known:
+                side = "B"
+            elif white.lower() in known and black.lower() not in known:
+                side = "W"
+            opening = game.headers.get("Opening", "") or ""
+            eco = game.headers.get("ECO", "") or ""
+            if not opening:
+                opening, eco = detect_opening(sans)
+            date_raw = game.headers.get("UTCDate") or game.headers.get("Date") or ""
+            date_iso = date_raw.replace(".", "-") \
+                if date_raw and "?" not in date_raw else \
+                datetime.now(timezone.utc).isoformat()
+            fingerprint = _game_fingerprint(
+                " ".join(sans), white, black, result)
+            game_id, inserted = self.archive.save_game(
+                fingerprint=fingerprint, white=white, black=black,
+                opponent=black if side == "W" else white,
+                user_side=side, result=result, date_iso=date_iso,
+                time_control=game.headers.get("TimeControl", "") or "",
+                opening=opening, eco=eco, moves_count=len(sans),
+                pgn=game.accept(chess.pgn.StringExporter(
+                    headers=True, variations=False, comments=False)),
+                source="import")
+            if game_id is not None:
+                ids.append(game_id)
+            if inserted:
+                imported += 1
+            else:
+                skipped += 1
+        return {"ok": True, "imported": imported, "skipped": skipped,
+                "ids": ids}
+
     def api_review(self) -> dict[str, Any]:
         if not self.engine.is_running:
             return {"ok": False, "error": "Engine not ready yet... (wait)"}
@@ -2827,11 +4067,17 @@ class MainWindow(QMainWindow):
         exporter = chess.pgn.StringExporter(headers=True, variations=False,
                                             comments=False)
         pgn_text = game.accept(exporter)
-        return self._build_review_payload(
+        payload = self._build_review_payload(
             source="live", boards=boards, moves=moves, sans=sans,
             white_name=self.state.white_name or "White",
             black_name=self.state.black_name or "Black",
             result=result, user_side=user_side, pgn_text=pgn_text)
+        if payload.get("ok") and result != "*":
+            acc = (payload.get("accuracy") or {}).get(
+                "white" if user_side == "W" else "black")
+            self._archive_live_game(accuracy=acc, analyzed=1,
+                                    rows=payload.get("rows"))
+        return payload
 
     def api_pgn(self, payload: dict[str, Any]) -> dict[str, Any]:
         if not self.engine.is_running:
@@ -2858,12 +4104,33 @@ class MainWindow(QMainWindow):
             sans.append(board.san(move))
             board.push(move)
             boards.append(board.copy())
-        return self._build_review_payload(
+        white_name = game.headers.get("White", "White") or "White"
+        black_name = game.headers.get("Black", "Black") or "Black"
+        result = game.headers.get("Result", "*") or "*"
+        # If this PGN is a saved game, review it from the user's side.
+        game_id = payload.get("gameId")
+        saved = None
+        if game_id:
+            got = self.archive.get_game(int(game_id))
+            saved = got.get("game") if got.get("ok") else None
+        if saved is None:
+            saved = self.archive.find_by_fingerprint(
+                _game_fingerprint(" ".join(sans), white_name,
+                                  black_name, result))
+        user_side = (saved or {}).get("userSide") or "W"
+        review = self._build_review_payload(
             source="pgn", boards=boards, moves=moves, sans=sans,
-            white_name=game.headers.get("White", "White") or "White",
-            black_name=game.headers.get("Black", "Black") or "Black",
-            result=game.headers.get("Result", "*") or "*",
-            user_side="W", pgn_text=pgn_text)
+            white_name=white_name, black_name=black_name,
+            result=result, user_side=user_side, pgn_text=pgn_text)
+        if review.get("ok") and saved:
+            acc = (review.get("accuracy") or {}).get(
+                "white" if user_side == "W" else "black")
+            threading.Thread(
+                target=self.archive.store_game_moves,
+                args=(int(saved["id"]), review.get("rows") or [],
+                      user_side),
+                kwargs={"accuracy": acc}, daemon=True).start()
+        return review
 
     @staticmethod
     def _board_from_fen(fen: Any) -> chess.Board | None:
@@ -2959,25 +4226,32 @@ class MainWindow(QMainWindow):
         }
 
     def closeEvent(self, event):  # noqa: N802
+        # Never block closing on engine/server shutdown: a hung close
+        # left a zombie process holding port 8765, so the next launch
+        # lagged and talked to the dead instance.
         self._closing = True
-        try:
-            self.engine.request_stop()
-        except Exception:
-            pass
-        try:
-            self.server.stop()
-        except Exception:
-            pass
-        try:
-            self.engine.close()
-        except Exception:
-            pass
+        engine, server = self.engine, self.server
+        def _shutdown():
+            for fn in (getattr(engine, "request_stop", None),
+                       getattr(server, "stop", None),
+                       getattr(engine, "close", None)):
+                try:
+                    if fn is not None:
+                        fn()
+                except Exception:
+                    pass
+        threading.Thread(target=_shutdown, daemon=True).start()
         super().closeEvent(event)
 
 
 def main() -> int:
+    _install_excepthooks()
     app = QApplication([])
-    win = MainWindow()
+    try:
+        win = MainWindow()
+    except Exception as exc:
+        log_error("MainWindow init", exc)
+        raise
     win.show()
     return app.exec()
 

@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHANTO CHESS AI</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="logo"><span class="crown">♔</span><div><b>SHANTO <span>CHESS AI</span></b><small>Play · Analyze · Learn · Improve</small></div></div>
+    <nav id="nav">
+      <button data-page="dashboard" class="active"><span class="nav-icon">🏠</span><span>Dashboard</span></button>
+      <button data-page="games"><span class="nav-icon">♟</span><span>Games</span></button>
+      <button data-page="weaknesses"><span class="nav-icon">🎯</span><span>My Weaknesses</span></button>
+      <button data-page="training"><span class="nav-icon">🧩</span><span>Training</span></button>
+      <button data-page="openings"><span class="nav-icon">📖</span><span>Openings</span></button>
+      <button data-page="opponents"><span class="nav-icon">👥</span><span>Opponents</span></button>
+      <button data-page="progress"><span class="nav-icon">📈</span><span>Progress</span></button>
+      <button data-page="settings"><span class="nav-icon">⚙</span><span>Settings</span></button>
+    </nav>
+    <div class="side-foot">সব data তোমার PC-তেই<br>internet লাগবে না</div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <h1 id="pageTitle">Dashboard</h1>
+      <div class="top-actions">
+        <span id="pyStatus" class="pill warn">● Python খুঁজছি…</span>
+        <button id="refreshBtn" class="btn" type="button">↻ Refresh</button>
+      </div>
+    </header>
+    <div id="banner" class="banner hidden"></div>
+
+    <section id="page-dashboard" class="page">
+      <div class="stats">
+        <div class="stat"><span>মোট Game</span><b id="stTotal">—</b><small>Total Games</small></div>
+        <div class="stat"><span>Win Rate</span><b id="stWinRate" class="gold">—</b><small id="stWdl">—</small></div>
+        <div class="stat"><span>গড় Accuracy</span><b id="stAcc" class="green">—</b><small>Average Accuracy</small></div>
+        <div class="stat"><span>জয়</span><b id="stWins">—</b><small>Wins</small></div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <h2>📈 Accuracy Trend</h2>
+          <canvas id="trend" width="520" height="180"></canvas>
+          <p id="trendEmpty" class="muted hidden">এখনো accuracy data নেই — game শেষ হলেই এখানে trend আসবে।</p>
+        </div>
+        <div class="card">
+          <h2>🕘 সাম্প্রতিক Game</h2>
+          <div class="scrollwrap">
+            <div id="recentList" class="scrollbox"></div>
+            <div class="scrollbtns"><button type="button" data-scroll="recentList" data-dir="-1">▲</button><button type="button" data-scroll="recentList" data-dir="1">▼</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <h2>🍩 Move Quality</h2>
+          <div class="donutwrap"><canvas id="qualityDonut" width="190" height="190"></canvas>
+          <div id="qualityLegend" class="legend"><p class="muted">⏳ হিসাব আসছে…</p></div></div>
+        </div>
+        <div class="card coach-card">
+          <h2>🧑‍🏫 Coach Insight</h2>
+          <p id="coachInsight" class="coach-text">⏳ Coach-এর পরামর্শ আসছে…</p>
+          <button type="button" id="topWeakness" class="weak-chip hidden"></button>
+          <div id="dashExtraMsg"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="page-games" class="page hidden">
+      <div class="card">
+        <div class="toolbar">
+          <input id="search" type="search" placeholder="🔍 প্রতিপক্ষ / opening খুঁজো…">
+          <div class="chips" id="resultChips">
+            <button type="button" data-result="" class="chip active">সব</button>
+            <button type="button" data-result="win" class="chip">জয়</button>
+            <button type="button" data-result="loss" class="chip">হার</button>
+            <button type="button" data-result="draw" class="chip">ড্র</button>
+          </div>
+          <div class="chips" id="colorChips">
+            <button type="button" data-color="" class="chip active">দুই রঙ</button>
+            <button type="button" data-color="white" class="chip">⚪ সাদা</button>
+            <button type="button" data-color="black" class="chip">⚫ কালো</button>
+          </div>
+        </div>
+        <div class="scrollwrap">
+          <div id="gamesBox" class="scrollbox tall">
+            <table class="games">
+              <thead><tr><th>প্রতিপক্ষ</th><th>Result</th><th>রঙ</th><th>চাল</th><th>Accuracy</th><th>Opening</th><th>তারিখ</th><th>Review</th></tr></thead>
+              <tbody id="gamesBody"></tbody>
+            </table>
+            <div id="gamesEmpty" class="empty hidden">
+              <div class="big">♟</div>
+              <b>এখনো কোনো game save হয়নি</b>
+              <p>Chess.com-এ game শেষ হলেই এখানে নিজে থেকে save হয়ে যাবে।<br>অথবা নিচে PGN paste করে import করো।</p>
+            </div>
+          </div>
+          <div class="scrollbtns"><button type="button" data-scroll="gamesBox" data-dir="-1">▲</button><button type="button" data-scroll="gamesBox" data-dir="1">▼</button></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>📥 PGN Import</h2>
+        <textarea id="importPgn" rows="5" placeholder="এখানে PGN paste করো — একসঙ্গে অনেক game-ও চলবে"></textarea>
+        <div class="row"><button id="importBtn" class="btn gold" type="button">Import করো</button><span id="importMsg" class="muted"></span></div>
+      </div>
+    </section>
+
+    <section id="page-weaknesses" class="page hidden">
+      <div class="card coach-card">
+        <h2>🧑‍🏫 Coach Insight</h2>
+        <p id="weakCoach" class="coach-text">⏳ হিসাব আসছে…</p>
+        <p id="weakMeta" class="muted"></p>
+        <div id="weakMsg"></div>
+      </div>
+      <div id="weakBody" class="hidden">
+        <div class="card">
+          <h2>🎯 ভুলের Category</h2>
+          <div class="scrollwrap"><div id="weakCats" class="scrollbox tall"></div>
+          <div class="scrollbtns"><button type="button" data-scroll="weakCats" data-dir="-1">▲</button><button type="button" data-scroll="weakCats" data-dir="1">▼</button></div></div>
+          <div id="weakExamples"></div>
+        </div>
+        <div class="grid2">
+          <div class="card"><h2>⏱ কোন Phase-এ ভুল বেশি</h2><div id="weakPhases"></div></div>
+          <div class="card"><h2>⚪⚫ সাদা বনাম কালো</h2><div id="weakColors"></div></div>
+        </div>
+      </div>
+      <div id="weakEmpty" class="card empty hidden">
+        <div class="big">🎯</div><b>এখনো weakness হিসাব নেই</b>
+        <p>Game analyze হলেই এখানে তোমার বারবার হওয়া ভুলের category আসবে।<br>কয়েকটা game খেলে Review খুললেই হিসাব তৈরি হবে।</p>
+      </div>
+    </section>
+
+    <section id="page-training" class="page hidden">
+      <div class="stats stats3">
+        <div class="stat"><span>আজকে Due</span><b id="trDue" class="gold">—</b><small>Due Today</small></div>
+        <div class="stat"><span>Solve হয়েছে</span><b id="trSolved" class="green">—</b><small>Solved</small></div>
+        <div class="stat"><span>Puzzle Accuracy</span><b id="trAcc">—</b><small id="trAttempts">Attempts —</small></div>
+      </div>
+      <div class="card">
+        <div class="toolbar"><h2 class="toolbar-title">🧩 নিজের ভুল থেকে Puzzle</h2>
+          <div class="chips" id="themeChips"></div></div>
+        <div id="trainMsg"></div>
+        <div id="trainEmpty" class="empty hidden"><div class="big">🧩</div>
+          <b>এখন কোনো puzzle due নেই</b>
+          <p>Game analyze হলেই তোমার ভুল থেকে puzzle তৈরি হবে।<br>আগে কয়েকটা game খেলে Review খোলো।</p></div>
+        <div id="trainBody" class="train-grid hidden">
+          <div>
+            <div class="board-wrap" id="puzzleWrap">
+              <div id="puzzleBoard" class="puzzle-board" aria-label="Puzzle board"></div>
+              <svg id="puzzleArrow" class="arrow-layer" viewBox="0 0 8 8" preserveAspectRatio="none"></svg>
+            </div>
+            <p id="puzzleTurn" class="muted center"></p>
+          </div>
+          <div class="train-side">
+            <div id="puzzleMeta" class="puzzle-meta"></div>
+            <p id="puzzleFeedback" class="feedback">সঠিক চালটা খুঁজে বের করো — piece drag করে ঘরে ছাড়ো, অথবা click-click করো।</p>
+            <p id="puzzleHint" class="muted"></p>
+            <div class="row">
+              <button type="button" class="btn" id="hintBtn">💡 Hint</button>
+              <button type="button" class="btn" id="solutionBtn">👁 Solution</button>
+              <button type="button" class="btn gold" id="nextPuzzleBtn">পরের Puzzle →</button>
+            </div>
+            <p id="puzzleProgress" class="muted"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="page-openings" class="page hidden">
+      <div class="card">
+        <div class="toolbar"><h2 class="toolbar-title">📖 Opening অনুযায়ী ফল</h2>
+          <div class="chips" id="openingColorChips">
+            <button type="button" class="chip active" data-opcolor="white">⚪ As White</button>
+            <button type="button" class="chip" data-opcolor="black">⚫ As Black</button>
+          </div></div>
+        <div id="openingsMsg"></div>
+        <div class="scrollwrap"><div class="scrollbox tall" id="openingsBox">
+          <table class="games"><thead><tr><th>Opening</th><th>Games</th><th>জয় / ড্র / হার</th><th>গড় Accuracy</th></tr></thead>
+          <tbody id="openingsBody"></tbody></table>
+          <div id="openingsEmpty" class="empty hidden"><div class="big">📖</div><b>এই রঙে এখনো game নেই</b>
+          <p>Game save হলেই opening অনুযায়ী হিসাব এখানে আসবে।</p></div>
+        </div>
+        <div class="scrollbtns"><button type="button" data-scroll="openingsBox" data-dir="-1">▲</button><button type="button" data-scroll="openingsBox" data-dir="1">▼</button></div></div>
+      </div>
+    </section>
+
+    <section id="page-opponents" class="page hidden">
+      <div class="card">
+        <h2>👥 প্রতিপক্ষ অনুযায়ী Head-to-Head</h2>
+        <div id="opponentsMsg"></div>
+        <div class="scrollwrap"><div class="scrollbox tall" id="opponentsBox">
+          <div id="opponentsList" class="opp-grid"></div>
+          <div id="opponentsEmpty" class="empty hidden"><div class="big">👥</div><b>এখনো প্রতিপক্ষের হিসাব নেই</b>
+          <p>Game save হলেই প্রতিপক্ষ অনুযায়ী জয়/হার এখানে আসবে।</p></div>
+        </div>
+        <div class="scrollbtns"><button type="button" data-scroll="opponentsBox" data-dir="-1">▲</button><button type="button" data-scroll="opponentsBox" data-dir="1">▼</button></div></div>
+      </div>
+    </section>
+
+    <section id="page-progress" class="page hidden">
+      <div class="toolbar progress-toolbar"><div class="chips" id="progressRangeChips">
+        <button type="button" class="chip active" data-range="10">শেষ ১০</button>
+        <button type="button" class="chip" data-range="20">শেষ ২০</button>
+        <button type="button" class="chip" data-range="50">শেষ ৫০</button>
+        <button type="button" class="chip" data-range="all">সব</button>
+      </div></div>
+      <div id="progressMsg"></div>
+      <div class="stats">
+        <div class="stat"><span>গড় Accuracy</span><b id="prAcc" class="green">—</b><small>Average Accuracy</small></div>
+        <div class="stat"><span>Win Rate</span><b id="prWin" class="gold">—</b><small>Win Rate</small></div>
+        <div class="stat"><span>ভুল / Game</span><b id="prMistakes">—</b><small>Mistakes per Game</small></div>
+        <div class="stat"><span>Blunder / Game</span><b id="prBlunders">—</b><small>Blunders per Game</small></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><h2>📈 Accuracy Trend</h2><canvas id="progressTrend" width="520" height="200"></canvas>
+          <p id="progressEmpty" class="muted hidden">এখনো progress data নেই — game analyze হলেই trend আসবে।</p></div>
+        <div class="card"><h2>⚠ প্রতি Game-এ ভুল ও Blunder</h2><canvas id="progressBars" width="520" height="200"></canvas>
+          <p class="legend-inline"><i class="dot-mistake"></i> ভুল <i class="dot-blunder"></i> Blunder</p></div>
+      </div>
+    </section>
+
+    <section id="page-settings" class="page hidden">
+      <div class="card">
+        <h2>⚙ Settings</h2>
+        <label class="setrow"><span>🔊 Sound</span><input type="checkbox" id="setSound" checked></label>
+        <label class="setrow"><span>🎓 Learning Mode (overlay)</span><input type="checkbox" id="setLearning"></label>
+        <label class="setrow"><span>Engine Depth</span>
+          <select id="setDepth"><option>8</option><option selected>10</option><option>12</option><option>14</option></select></label>
+        <p class="muted">এগুলো আপাতত শুধু এই page-এ মনে থাকবে; মূল setting Python panel থেকেই বদলাও।</p>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="pieces.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

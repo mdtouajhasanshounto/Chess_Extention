@@ -12,6 +12,7 @@ const flipBtn = document.getElementById('flipBtn');
 const themeSelect = document.getElementById('themeSelect');
 const sizeSelect = document.getElementById('sizeSelect');
 const saveBtn = document.getElementById('saveBtn');
+const openAppBtn = document.getElementById('openAppBtn');
 
 const THEMES = {
   green: { light: '#eeeed2', dark: '#769656', coordLight: '#769656', coordDark: '#eeeed2' },
@@ -106,12 +107,69 @@ async function requestBoardViaScripting(tabId) {
             document.querySelector('.board')
           );
         }
+        function deepQueryAll(root, selector) {
+          const out = [];
+          const walk = (node) => {
+            if (!node || !node.querySelectorAll) return;
+            node.querySelectorAll(selector).forEach((el) => out.push(el));
+            node.querySelectorAll('*').forEach((el) => {
+              if (el.shadowRoot) walk(el.shadowRoot);
+            });
+          };
+          walk(root);
+          if (root.shadowRoot) walk(root.shadowRoot);
+          return out;
+        }
         function getOrientation(board) {
           if (!board) return 'white';
           if (board.classList.contains('flipped')) return 'black';
           const flipped = board.getAttribute('data-flipped');
           if (flipped === 'true' || flipped === '1') return 'black';
-          if (board.closest('.flipped')) return 'black';
+          if (board.closest && board.closest('.flipped')) return 'black';
+          const declared = (board.getAttribute('data-orientation') ||
+            board.getAttribute('orientation') || '').toLowerCase();
+          if (declared === 'black' || declared === 'white') return declared;
+          // Chess.com's current board often has no 'flipped' class (the
+          // same gap fixed in content.js): the side whose home-rank
+          // pieces sit lower on screen is the side at the bottom.
+          try {
+            const home = { w: [], b: [] };
+            const all = { w: [], b: [] };
+            deepQueryAll(board, '.piece, [data-piece]').forEach((el) => {
+              const classes = Array.from(el.classList || []);
+              let pieceClass = classes.find((c) => /^[wb][prnbqk]$/.test(c));
+              if (!pieceClass) {
+                const dp = (el.getAttribute('data-piece') || '').toLowerCase();
+                if (/^[wb][prnbqk]$/.test(dp)) pieceClass = dp;
+              }
+              if (!pieceClass) return;
+              let y = null;
+              const r = el.getBoundingClientRect && el.getBoundingClientRect();
+              if (r && r.height > 0) y = r.top + r.height / 2;
+              if (y === null) {
+                const m = (el.getAttribute('style') || '')
+                  .match(/translate\((-?\d+(?:\.\d+)?)%\s*,\s*(-?\d+(?:\.\d+)?)%\)/);
+                if (m) y = parseFloat(m[2]);
+              }
+              if (y === null) return;
+              const color = pieceClass[0];
+              all[color].push(y);
+              const squareClass = classes.find((c) => /^square-\d\d$/.test(c));
+              const ds = el.getAttribute('data-square');
+              let rank = null;
+              if (squareClass) rank = parseInt(squareClass[8], 10);
+              else if (ds && /^[a-h][1-8]$/.test(ds)) rank = parseInt(ds[1], 10);
+              if (rank !== null && ((color === 'w' && rank <= 2) || (color === 'b' && rank >= 7))) {
+                home[color].push(y);
+              }
+            });
+            const avg = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+            const pick = (home.w.length && home.b.length) ? home : all;
+            if (pick.w.length && pick.b.length) {
+              const diff = avg(pick.w) - avg(pick.b);
+              if (Math.abs(diff) > 1) return diff > 0 ? 'white' : 'black';
+            }
+          } catch {}
           return 'white';
         }
         const board = findBoard();
@@ -119,7 +177,7 @@ async function requestBoardViaScripting(tabId) {
         const orientation = getOrientation(board);
         const pieces = [];
         const seen = new Set();
-        board.querySelectorAll('.piece').forEach((el) => {
+        deepQueryAll(board, '.piece').forEach((el) => {
           const classes = Array.from(el.classList);
           const pieceClass = classes.find((c) => /^[wb][prnbqk]$/.test(c));
           const squareClass = classes.find((c) => /^square-\d\d$/.test(c));
@@ -177,7 +235,7 @@ function drawBoard(board) {
 
   canvas.width = totalWidth;
   canvas.height = totalHeight;
-  const maxDisplayWidth = 660;
+  const maxDisplayWidth = 220; // compact no-scroll popup; export size unchanged
   const displayWidth = Math.min(totalWidth, maxDisplayWidth);
   canvas.style.width = displayWidth + 'px';
   canvas.style.height = 'auto';
@@ -386,6 +444,17 @@ sizeSelect.addEventListener('change', async () => {
 });
 
 saveBtn.addEventListener('click', downloadPng);
+
+// SHANTO CHESS AI dashboard — one click, no chrome-extension:// URL to type.
+openAppBtn?.addEventListener('click', async () => {
+  const url = chrome.runtime.getURL('app.html');
+  try {
+    await chrome.tabs.create({ url });
+  } catch {
+    window.open(url, '_blank');
+  }
+  window.close();
+});
 
 // Segmented controls (theme swatches / sizes) drive the hidden selects,
 // so all existing settings logic stays exactly the same.

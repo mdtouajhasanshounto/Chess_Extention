@@ -43,7 +43,10 @@
         "review.html",
         "review.css",
         "review.js",
-        "pieces.js"
+        "pieces.js",
+        "app.html",
+        "app.css",
+        "app.js"
       ],
       "matches": [
         "https://www.chess.com/*"

@@ -1,0 +1,2246 @@
+
+[2026-12-22T15:55:49] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T15:56:18] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 1956, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 1486, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T15:56:21] engine analysis failure #2
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 1956, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 1486, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T16:27:04] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T16:39:35] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T16:50:16] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T17:00:16] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T17:07:57] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2184, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 1714, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T17:07:59] engine analysis failure #2
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2184, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 1714, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T18:57:07] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T19:09:50] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T19:09:51] engine review failure #2
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T19:09:52] engine analysis failure #3
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T19:09:53] engine review failure #4
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T19:16:58] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T19:17:01] engine analysis failure #2
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T19:22:25] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T19:39:35] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T19:41:39] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T19:56:09] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T19:56:09] engine review failure #2
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T19:56:11] engine analysis failure #3
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T19:56:12] engine review failure #4
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T20:00:05] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T20:00:06] engine analysis failure #2
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T20:00:07] engine analysis failure #3
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T20:00:09] engine analysis failure #4
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T20:00:10] engine analysis failure #5
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T21:01:46] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T21:04:15] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T21:04:15] engine review failure #2
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T21:04:17] engine analysis failure #3
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T21:04:17] engine review failure #4
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T21:18:49] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T21:23:44] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T21:29:30] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T21:29:30] engine review failure #2
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T21:30:50] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T21:41:02] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T21:47:37] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T21:48:19] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T21:53:29] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T21:53:29] engine review failure #2
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T22:01:09] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T22:22:00] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T22:26:58] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T22:26:58] engine review failure #2
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T22:27:00] engine analysis failure #3
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T22:27:00] engine review failure #4
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T22:28:31] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T22:28:31] engine review failure #2
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T22:28:33] engine analysis failure #3
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T22:28:33] engine review failure #4
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T22:30:42] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T22:30:43] engine review failure #2
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T22:30:45] engine analysis failure #3
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T22:30:45] engine review failure #4
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T22:31:15] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T22:31:15] engine review failure #2
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T22:31:40] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T22:31:40] engine review failure #2
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T22:36:12] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T22:47:14] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T23:06:05] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T23:06:06] engine review failure #2
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T23:14:09] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T23:14:09] engine review failure #2
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T23:14:11] engine analysis failure #3
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T23:14:11] engine review failure #4
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T23:15:00] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T23:15:41] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T23:17:03] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T23:17:04] engine review failure #2
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T23:24:37] slot on_side_override_changed
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 72, in wrapper
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: MainWindow.on_side_override_changed() takes 1 positional argument but 2 were given
+
+[2026-12-22T23:36:03] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T23:41:10] engine analysis failure #1
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T23:41:11] engine review failure #2
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
+
+[2026-12-22T23:41:12] engine analysis failure #3
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 244, in analyse_position
+    for info in analysis:
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3135, in __next__
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2829, in __anext__
+    return await self.get()
+           ^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2790, in get
+    await self._finished
+chess.engine.EngineTerminatedError: engine process died unexpectedly (exit code: 1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 237, in analyse_position
+    with engine.analysis(
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3143, in __exit__
+    self.stop()
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 3098, in stop
+    with self.simple_engine._not_shut_down():
+  File "C:\Users\SHANTO\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\.venv\Lib\site-packages\chess\engine.py", line 2931, in _not_shut_down
+    raise EngineTerminatedError("engine event loop dead")
+chess.engine.EngineTerminatedError: engine event loop dead
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2528, in _analysis_worker
+    result = self._analyse(
+             ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 272, in analyse_position
+    raise StockfishEngineError("Stockfish process terminated during analysis") from exc
+engine.stockfish_engine.StockfishEngineError: Stockfish process terminated during analysis
+
+[2026-12-22T23:41:14] engine review failure #4
+Traceback (most recent call last):
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2865, in _review_worker
+    r = self._analyse(
+        ^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\live_browser_analyzer.py", line 2058, in _analyse
+    return engine.analyse_position(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 193, in analyse_position
+    engine = self._require_engine()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\ChessLiveAnalyzer\engine\stockfish_engine.py", line 376, in _require_engine
+    raise StockfishEngineError("Stockfish engine is not started")
+engine.stockfish_engine.StockfishEngineError: Stockfish engine is not started
